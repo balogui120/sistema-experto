@@ -1,50 +1,50 @@
-# Casos de prueba del sistema experto.
-# Tema: Huerto (lechuga).
+# Casos de prueba del sistema experto: huerto de lechuga.
 #
-# Cada caso indica las respuestas del usuario y las conclusiones que deben
-# aparecer. Lo que no aparece en "respuestas" se interpreta como "no".
+# Las respuestas que no aparecen se consideran "no".
+# Los valores "si" y "no" van entre comillas para evitar conversiones YAML.
 #
-# Los valores "si" y "no" se escriben entre comillas para que YAML no los
-# convierta en booleanos.
+# Las medidas de trips requieren riesgo_depreciar_cosecha.
+# Las trampas azules solo se recomiendan si el cultivo está en invernadero.
+# D1 considera acumulativos los umbrales de trips.
 
 casos:
-  # Filas S1 y E1: trips antes del acogollado con umbral bajo.
   - id: C1
-    descripcion: "Trips antes del acogollado, 1-3 por planta y con depredadores"
+    descripcion: "Trips antes del acogollado, umbral bajo y depredadores presentes"
     respuestas:
       manchas_plateadas: "si"
       antes_del_acogollado: "si"
       trips_1_a_3_por_planta: "si"
+      riesgo_depreciar_cosecha: "si"
       hay_depredadores: "si"
+      en_invernadero: "si"
     espera:
       - trips
       - accion_intervenir_trips
-      - accion_conservar_depredadores
+      - accion_conservar_fauna_auxiliar
       - accion_trampas_azules
     no_espera:
       - mildiu_lechuga
       - accion_intervenir_mildiu
 
-  # Filas S1 y E1: trips después del acogollado con umbral alto.
   - id: C2
-    descripcion: "Trips después del acogollado, 10-25 por planta y sin depredadores"
+    descripcion: "Trips después del acogollado, umbral alto y sin depredadores"
     respuestas:
       manchas_plateadas: "si"
       despues_del_acogollado: "si"
       trips_10_a_25_por_planta: "si"
+      riesgo_depreciar_cosecha: "si"
       sin_depredadores: "si"
+      en_invernadero: "si"
     espera:
       - trips
       - trips_1_a_3_por_planta
       - accion_intervenir_trips
       - accion_trampas_azules
     no_espera:
-      - accion_conservar_depredadores
-      - accion_intervenir_mildiu
+      - accion_conservar_fauna_auxiliar
 
-  # Filas S2 y E2: orugas con larvas en primeros estadios.
   - id: C3
-    descripcion: "Hoja comida con excrementos y larvas en primeros estadios"
+    descripcion: "Orugas con larvas en primeros estadios"
     respuestas:
       hoja_comida_excrementos: "si"
       larvas_primeros_estadios: "si"
@@ -56,9 +56,8 @@ casos:
       - trips
       - accion_intervenir_trips
 
-  # Filas S2 y E2: orugas con larvas avanzadas; no se interviene.
   - id: C4
-    descripcion: "Hoja comida con excrementos, pero larvas ya avanzadas"
+    descripcion: "Orugas con larvas que no están en primeros estadios"
     respuestas:
       hoja_comida_excrementos: "si"
       larvas_primeros_estadios: "no"
@@ -68,13 +67,12 @@ casos:
     no_espera:
       - accion_intervenir_orugas
 
-  # Filas S3 y E5: minadora con ataque importante y sin depredadores.
   - id: C5
-    descripcion: "Galerías sin zonas blanquecinas, ataque importante y sin depredadores"
+    descripcion: "Minadora con ataque importante y sin depredadores"
     respuestas:
       minas_en_hoja: "si"
       galerias_sin_zonas_blanquecinas: "si"
-      ataque_importante_minadora: "si"
+      ataque_importante_minador: "si"
       sin_depredadores: "si"
     espera:
       - minadora
@@ -83,46 +81,43 @@ casos:
       - accion_destruir_hojas_minadas
     no_espera:
       - mosca_remolacha
-      - accion_conservar_parasitoides
+      - accion_conservar_fauna_auxiliar
 
-  # Filas S3 y E5: minadora con ataque importante y con depredadores.
   - id: C6
-    descripcion: "Galerías sin zonas blanquecinas, ataque importante y con depredadores"
+    descripcion: "Minadora con ataque importante y depredadores"
     respuestas:
       minas_en_hoja: "si"
       galerias_sin_zonas_blanquecinas: "si"
-      ataque_importante_minadora: "si"
+      ataque_importante_minador: "si"
       hay_depredadores: "si"
     espera:
       - minadora
       - plaga_minadora
-      - accion_conservar_parasitoides
+      - accion_conservar_fauna_auxiliar
       - accion_destruir_hojas_minadas
     no_espera:
       - accion_intervenir_minadora
 
-  # Filas S3 y E5: minadora con ataque leve; solo medida preventiva.
   - id: C7
-    descripcion: "Galerías sin zonas blanquecinas, pero ataque leve"
+    descripcion: "Minadora con ataque no importante"
     respuestas:
       minas_en_hoja: "si"
       galerias_sin_zonas_blanquecinas: "si"
-      ataque_importante_minadora: "no"
+      ataque_importante_minador: "no"
     espera:
       - minadora
       - plaga_minadora
       - accion_destruir_hojas_minadas
     no_espera:
       - accion_intervenir_minadora
-      - accion_conservar_parasitoides
+      - accion_conservar_fauna_auxiliar
 
-  # Filas S4 y E5: mosca de la remolacha; no debe confundirse con minadora.
   - id: C8
-    descripcion: "Galerías con zonas blanquecinas y larvas al trasluz"
+    descripcion: "Mosca de la remolacha agrupada con las medidas de minadores"
     respuestas:
       minas_en_hoja: "si"
       zonas_blanquecinas_larvas: "si"
-      ataque_importante_minadora: "si"
+      ataque_importante_minador: "si"
       sin_depredadores: "si"
     espera:
       - mosca_remolacha
@@ -132,9 +127,8 @@ casos:
     no_espera:
       - minadora
 
-  # Filas S5 y E6: pulguilla.
   - id: C9
-    descripcion: "Muchos agujeros redondos de unos 2 mm en plantas jóvenes"
+    descripcion: "Agujeros redondos pequeños compatibles con pulguilla"
     respuestas:
       agujeros_redondos_2mm: "si"
     espera:
@@ -144,7 +138,6 @@ casos:
       - orugas
       - accion_intervenir_orugas
 
-  # Filas S7 y E7: podredumbre gris.
   - id: C10
     descripcion: "Podredumbre en la base de las hojas con capa gris"
     respuestas:
@@ -156,9 +149,8 @@ casos:
     no_espera:
       - podredumbre_blanca
 
-  # Filas S8 y E8: podredumbre blanca.
   - id: C11
-    descripcion: "Podredumbre blanda cerca del suelo con moho blanco y puntos negros"
+    descripcion: "Podredumbre blanda con moho blanco y puntos negros"
     respuestas:
       podredumbre_blanda_base: "si"
       moho_blanco_puntos_negros: "si"
@@ -168,9 +160,8 @@ casos:
     no_espera:
       - podredumbre_gris
 
-  # Filas S9 y E9: mildiu con condiciones favorables.
   - id: C12
-    descripcion: "Manchas amarillas con masa blanca en el envés, 10-17 °C y humedad alta"
+    descripcion: "Mildiu con temperatura y humedad favorables"
     respuestas:
       manchas_amarillas_haz: "si"
       masa_blanca_enves: "si"
@@ -184,9 +175,8 @@ casos:
       - cercospora
       - bacteria_marginal
 
-  # Filas S9 y E9: mildiu sin condiciones favorables; no se interviene.
   - id: C13
-    descripcion: "Síntomas de mildiu, pero temperatura y humedad no favorables"
+    descripcion: "Mildiu sin condiciones ambientales favorables"
     respuestas:
       manchas_amarillas_haz: "si"
       masa_blanca_enves: "si"
@@ -198,9 +188,8 @@ casos:
     no_espera:
       - accion_intervenir_mildiu
 
-  # Filas S11 y E10: cercospora.
   - id: C14
-    descripcion: "Manchas redondas con halo marrón rojizo"
+    descripcion: "Manchas redondas con halo rojizo compatibles con cercospora"
     respuestas:
       manchas_redondas_halo_rojizo: "si"
     espera:
@@ -210,9 +199,8 @@ casos:
       - mildiu_lechuga
       - bacteria_marginal
 
-  # Filas S12 y E11: bacteria marginal en primeros síntomas.
   - id: C15
-    descripcion: "Manchas necrosadas angulosas y lesiones en el nervio central"
+    descripcion: "Bacteria marginal con síntomas observados"
     respuestas:
       manchas_necrosadas_angulosas: "si"
       lesiones_nervio_central: "si"
@@ -222,12 +210,10 @@ casos:
     no_espera:
       - accion_intervenir_bacteria_anticipado
 
-  # Fila E11: riesgo previo de bacteria sin síntomas.
   - id: C16
-    descripcion: "Historial de bacteria marginal con 10-17 °C y humedad alta"
+    descripcion: "Historial de bacteria marginal y humedad alta, sin síntomas actuales"
     respuestas:
       historial_bacteria: "si"
-      temp_10_a_17: "si"
       humedad_alta: "si"
     espera:
       - accion_intervenir_bacteria_anticipado
@@ -235,7 +221,6 @@ casos:
       - bacteria_marginal
       - accion_medidas_bacteria
 
-  # Filas S13 y E12: nematodo de los nódulos.
   - id: C17
     descripcion: "Plantas débiles por rodales con nódulos en las raíces"
     respuestas:
@@ -247,9 +232,8 @@ casos:
     no_espera:
       - pulguilla
 
-  # Filas S9 y S11: manchas amarillas sin masa blanca, pero con halo rojizo.
   - id: C18
-    descripcion: "Manchas amarillas sin masa blanca en el envés y con halo rojizo"
+    descripcion: "Manchas amarillas sin masa blanca, pero con halo rojizo"
     respuestas:
       manchas_amarillas_haz: "si"
       masa_blanca_enves: "no"
@@ -261,14 +245,15 @@ casos:
       - mildiu_lechuga
       - accion_intervenir_mildiu
 
-  # Varias plagas a la vez: trips y mildiu. Deben salir todas las acciones.
   - id: C19
-    descripcion: "Trips antes del acogollado y mildiu con condiciones favorables"
+    descripcion: "Dos problemas simultáneos: trips y mildiu"
     respuestas:
       manchas_plateadas: "si"
       antes_del_acogollado: "si"
       trips_1_a_3_por_planta: "si"
+      riesgo_depreciar_cosecha: "si"
       hay_depredadores: "si"
+      en_invernadero: "si"
       manchas_amarillas_haz: "si"
       masa_blanca_enves: "si"
       temp_10_a_17: "si"
@@ -277,7 +262,7 @@ casos:
       - trips
       - mildiu_lechuga
       - accion_intervenir_trips
-      - accion_conservar_depredadores
+      - accion_conservar_fauna_auxiliar
       - accion_trampas_azules
       - accion_intervenir_mildiu
       - accion_medidas_culturales_mildiu
@@ -286,9 +271,8 @@ casos:
       - podredumbre_gris
       - accion_intervenir_orugas
 
-  # Caso sin síntomas: no debe salir ninguna acción.
   - id: C20
-    descripcion: "Lechuga sana, sin síntomas observados"
+    descripcion: "Lechuga sin síntomas ni antecedentes comunicados"
     respuestas: {}
     espera: []
     no_espera:
@@ -309,9 +293,8 @@ casos:
       - accion_intervenir_mildiu
       - accion_intervenir_bacteria_anticipado
 
-  # Frontera S3/S4: hay zonas blanquecinas, pero no galerías.
   - id: C21
-    descripcion: "Zonas blanquecinas sin galerías: no debe diagnosticarse mosca"
+    descripcion: "Zonas blanquecinas sin galerías: no se diagnostica mosca"
     respuestas:
       minas_en_hoja: "no"
       zonas_blanquecinas_larvas: "si"
@@ -321,17 +304,47 @@ casos:
       - mosca_remolacha
       - plaga_minadora
 
-  # Frontera E1: umbral alto antes del acogollado; debe inferirse el umbral bajo.
   - id: C22
-    descripcion: "Trips 10-25 antes del acogollado: se infiere el umbral bajo"
+    descripcion: "Trips por encima del umbral alto antes del acogollado"
     respuestas:
       manchas_plateadas: "si"
       antes_del_acogollado: "si"
       trips_10_a_25_por_planta: "si"
+      riesgo_depreciar_cosecha: "si"
+      en_invernadero: "si"
     espera:
       - trips
       - trips_1_a_3_por_planta
       - accion_intervenir_trips
       - accion_trampas_azules
     no_espera:
-      - accion_conservar_depredadores
+      - accion_conservar_fauna_auxiliar
+
+  - id: C23
+    descripcion: "Trips con umbral bajo pero sin riesgo de depreciar la cosecha"
+    respuestas:
+      manchas_plateadas: "si"
+      antes_del_acogollado: "si"
+      trips_1_a_3_por_planta: "si"
+      riesgo_depreciar_cosecha: "no"
+      en_invernadero: "si"
+    espera:
+      - trips
+      - accion_trampas_azules
+    no_espera:
+      - accion_intervenir_trips
+      - accion_conservar_fauna_auxiliar
+
+  - id: C24
+    descripcion: "Trips con riesgo de depreciar la cosecha pero al aire libre"
+    respuestas:
+      manchas_plateadas: "si"
+      antes_del_acogollado: "si"
+      trips_1_a_3_por_planta: "si"
+      riesgo_depreciar_cosecha: "si"
+      en_invernadero: "no"
+    espera:
+      - trips
+      - accion_intervenir_trips
+    no_espera:
+      - accion_trampas_azules

@@ -1,45 +1,46 @@
-# Base de conocimiento del sistema experto.
-# Tema: Huerto (lechuga).
-# Fuente: "Dosier de reglas - Huerto" (guía de gestion integrada de plagas
-# de horticolas de hoja).
+# Sistema experto: huerto de lechuga
+# Reglas, preguntas, incompatibilidades y acciones.
 #
-# Las filas S1-S13 son diagnosticos; las filas E1-E12 son medidas.
-# Las reglas D1-D3 generan hechos intermedios para compartir medidas.
+# Convenciones:
+# - "si" significa que el hecho se cumple.
+# - Los hechos que no se indiquen en un caso de prueba se consideran "no".
+# - D1 considera los umbrales de trips acumulativos: alcanzar 10-25 implica
+#   que también se ha superado el umbral de 1-3.
+# - Las prioridades usan tres niveles: 10 (diagnóstico/intervención),
+#   5 (medidas preventivas y hechos intermedios de grupo) y 1 (hechos
+#   intermedios de umbral).
 
 preguntas:
-  # --- Sintomas de la planta (filas S) ---
-  manchas_plateadas: "¿Hay manchas plateadas en las hojas que después se vuelven marrones?"
+  manchas_plateadas: "¿Hay manchas plateadas en las hojas?"
   hoja_comida_excrementos: "¿Hay trozos de hoja comidos y excrementos entre las hojas?"
-  minas_en_hoja: "¿Se ven galerías (minas) dentro de la hoja?"
-  galerias_sin_zonas_blanquecinas: "¿Las galerías son la única señal, sin zonas blanquecinas ni larvas visibles al trasluz?"
-  zonas_blanquecinas_larvas: "¿Hay zonas blanquecinas sin color verde o larvas visibles al trasluz?"
-  agujeros_redondos_2mm: "¿Hay muchos agujeros redondos de unos 2 mm, sobre todo en plantas jóvenes?"
-  podredumbre_base_hojas: "¿Mueren plántulas o no nacen, o hay podredumbre en la base de las hojas?"
-  capa_gris: "¿Hay una capa gris sobre las zonas podridas?"
-  podredumbre_blanda_base: "¿Hay marchitez cerca del suelo y podredumbre blanda?"
+  minas_en_hoja: "¿Se ven galerías o minas dentro de las hojas?"
+  galerias_sin_zonas_blanquecinas: "¿Las galerías aparecen sin zonas blanquecinas?"
+  zonas_blanquecinas_larvas: "¿Hay zonas blanquecinas o larvas visibles al trasluz?"
+  agujeros_redondos_2mm: "¿Hay muchos agujeros redondos pequeños, de unos 2 mm?"
+  podredumbre_base_hojas: "¿Hay podredumbre en la base de las hojas?"
+  capa_gris: "¿Se observa una capa gris sobre la zona podrida?"
+  podredumbre_blanda_base: "¿Hay marchitez o podredumbre blanda cerca del suelo?"
   moho_blanco_puntos_negros: "¿Hay moho blanco algodonoso con puntos negros?"
-  manchas_amarillas_haz: "¿Hay manchas amarillas en el haz limitadas por los nervios?"
-  masa_blanca_enves: "¿Hay una masa blanquecina en el envés?"
-  manchas_redondas_halo_rojizo: "¿Hay manchas redondas de color marrón claro o blanco grisáceo con halo marrón rojizo?"
-  manchas_necrosadas_angulosas: "¿Hay manchas pequeñas oscuras y necrosadas de forma circular, poligonal o de estrella?"
-  lesiones_nervio_central: "¿Hay lesiones oscuras en el nervio central?"
-  plantas_debiles_rodales: "¿Hay plantas pequeñas y débiles que se marchitan con sol fuerte, por rodales?"
-  nodulos_en_raices: "Al arrancar una planta, ¿hay nódulos en las raíces?"
-
-  # --- Momento del cultivo y muestreo (filas E) ---
-  antes_del_acogollado: "¿La lechuga aún no ha empezado a formar el cogollo?"
+  manchas_amarillas_haz: "¿Hay manchas amarillas en la cara superior de las hojas?"
+  masa_blanca_enves: "¿Hay una masa blanquecina en la cara inferior de las hojas?"
+  manchas_redondas_halo_rojizo: "¿Hay manchas redondas con un halo marrón rojizo?"
+  manchas_necrosadas_angulosas: "¿Hay manchas pequeñas, oscuras o necrosadas, de forma angular?"
+  lesiones_nervio_central: "¿Se observan lesiones oscuras en el nervio central?"
+  plantas_debiles_rodales: "¿Hay plantas pequeñas o débiles agrupadas por rodales?"
+  nodulos_en_raices: "Al revisar las raíces de una planta, ¿se observan nódulos?"
+  antes_del_acogollado: "¿La lechuga todavía no ha empezado a formar el cogollo?"
   despues_del_acogollado: "¿La lechuga ya ha empezado a formar el cogollo?"
-  trips_1_a_3_por_planta: "En el muestreo, ¿hay al menos 1-3 trips por planta?"
-  trips_10_a_25_por_planta: "En el muestreo, ¿hay 10-25 trips por planta o más?"
-  hay_depredadores: "¿Se ven depredadores o parasitoides (Orius, Amblyseius, Aphidius...)?"
-  sin_depredadores: "¿Faltan depredadores o parasitoides?"
-  larvas_primeros_estadios: "¿La mayoría de las larvas están en sus primeros estadios?"
-  ataque_importante_minadora: "¿Las galerías afectan a más del 20 % de las plantas?"
-
-  # --- Condiciones y antecedentes (filas E) ---
+  trips_1_a_3_por_planta: "En el muestreo, ¿se alcanza el umbral de 1 a 3 trips por planta?"
+  trips_10_a_25_por_planta: "En el muestreo, ¿se alcanza el umbral de 10 a 25 trips por planta?"
+  riesgo_depreciar_cosecha: "¿Existe riesgo de que los trips deprecien la cosecha?"
+  en_invernadero: "¿El cultivo está en un invernadero?"
+  hay_depredadores: "¿Se observan depredadores o fauna auxiliar beneficiosa?"
+  sin_depredadores: "¿Se ha comprobado que no hay depredadores o fauna auxiliar?"
+  larvas_primeros_estadios: "¿La mayoría de las larvas de oruga está en sus primeros estadios?"
+  ataque_importante_minador: "¿El ataque de minadores es importante?"
   temp_10_a_17: "¿La temperatura está entre 10 y 17 °C?"
-  humedad_alta: "¿La humedad es alta (rocío, niebla, lluvia)?"
-  historial_bacteria: "¿Ha habido bacteria marginal en el cultivo en campañas anteriores?"
+  humedad_alta: "¿Hay humedad alta (rocío, niebla o lluvia)?"
+  historial_bacteria: "¿Hay antecedentes de bacteria marginal en este cultivo o parcela?"
 
 incompatibles:
   - [antes_del_acogollado, despues_del_acogollado]
@@ -48,12 +49,11 @@ incompatibles:
 
 acciones:
   accion_intervenir_trips: "Intervenir con medidas no químicas: conservar depredadores (Orius, Amblyseius) y colocar trampas azules en invernadero."
-  accion_conservar_depredadores: "Conservar los depredadores presentes (Orius, Amblyseius) y evitar medidas que los eliminen."
+  accion_conservar_fauna_auxiliar: "Conservar los depredadores y parasitoides presentes (Orius, Amblyseius, Aphidius) y evitar medidas que los eliminen."
   accion_trampas_azules: "Colocar trampas azules en invernadero para el seguimiento y la captura de trips."
   accion_intervenir_orugas: "Intervenir con medidas no químicas: márgenes floridos para la fauna auxiliar y confusión sexual."
   accion_medidas_orugas: "Favorecer márgenes floridos para la fauna auxiliar y usar confusión sexual."
   accion_intervenir_minadora: "Intervenir en el ataque importante: destruir hojas minadas en semillero y favorecer parasitoides."
-  accion_conservar_parasitoides: "Conservar los parasitoides presentes y evitar medidas que los eliminen."
   accion_destruir_hojas_minadas: "Destruir las hojas minadas en semillero y favorecer los parasitoides."
   accion_medidas_pulguilla: "Adelantar la siembra y mantener limpios los márgenes."
   accion_eliminar_plantas_restos: "Eliminar las plantas infectadas y los restos de cosecha."
@@ -66,205 +66,181 @@ acciones:
   accion_medidas_nematodo: "Eliminar raíces al acabar el cultivo, solarización y rotación."
 
 reglas:
-  # ============================================================
-  # Paso 1: síntomas -> plaga o enfermedad
-  # ============================================================
+  # PASO 1. Síntomas -> diagnóstico.
 
-  # S1. Manchas plateadas -> trips.
   - id: S1
     si: [manchas_plateadas]
     entonces: trips
     prioridad: 10
 
-  # S2. Hoja comida con excrementos -> orugas.
   - id: S2
     si: [hoja_comida_excrementos]
     entonces: orugas
     prioridad: 10
 
-  # S3. Galerías sin zonas blanquecinas -> minadora.
   - id: S3
     si: [minas_en_hoja, galerias_sin_zonas_blanquecinas]
     entonces: minadora
     prioridad: 10
 
-  # S4. Galerías con zonas blanquecinas o larvas al trasluz -> mosca de la remolacha.
   - id: S4
     si: [minas_en_hoja, zonas_blanquecinas_larvas]
     entonces: mosca_remolacha
     prioridad: 10
 
-  # S5. Agujeros redondos de 2 mm -> pulguilla.
   - id: S5
     si: [agujeros_redondos_2mm]
     entonces: pulguilla
     prioridad: 10
 
-  # S7. Podredumbre en la base con capa gris -> podredumbre gris.
   - id: S7
     si: [podredumbre_base_hojas, capa_gris]
     entonces: podredumbre_gris
     prioridad: 10
 
-  # S8. Podredumbre blanda con moho blanco y puntos negros -> podredumbre blanca.
   - id: S8
     si: [podredumbre_blanda_base, moho_blanco_puntos_negros]
     entonces: podredumbre_blanca
     prioridad: 10
 
-  # S9. Manchas amarillas en el haz con masa blanca en el envés -> mildiu de la lechuga.
   - id: S9
     si: [manchas_amarillas_haz, masa_blanca_enves]
     entonces: mildiu_lechuga
     prioridad: 10
 
-  # S11. Manchas redondas con halo rojizo -> cercospora.
   - id: S11
     si: [manchas_redondas_halo_rojizo]
     entonces: cercospora
     prioridad: 10
 
-  # S12. Manchas necrosadas angulosas y lesiones en el nervio central -> bacteria marginal.
   - id: S12
     si: [manchas_necrosadas_angulosas, lesiones_nervio_central]
     entonces: bacteria_marginal
     prioridad: 10
 
-  # S13. Plantas débiles por rodales con nódulos en las raíces -> nematodo.
   - id: S13
     si: [plantas_debiles_rodales, nodulos_en_raices]
     entonces: nematodo
     prioridad: 10
 
-  # ============================================================
-  # Hechos intermedios
-  # ============================================================
-
-  # D1. Si se alcanza el umbral alto de trips, también se alcanza el bajo.
+  # HECHOS INTERMEDIOS.
+  # D1: umbrales acumulativos, no intervalos excluyentes.
   - id: D1
     si: [trips_10_a_25_por_planta]
     entonces: trips_1_a_3_por_planta
     prioridad: 1
 
-  # D2. Minadora y mosca de la remolacha comparten las medidas de minadores.
+  # Decisión del grupo: minadora y mosca de la remolacha se agrupan
+  # para reutilizar las medidas E5 del dosier.
   - id: D2
     si: [minadora]
     entonces: plaga_minadora
-    prioridad: 9
+    prioridad: 5
 
-  # D3. Mosca de la remolacha -> grupo de plagas minadoras.
   - id: D3
     si: [mosca_remolacha]
     entonces: plaga_minadora
-    prioridad: 9
+    prioridad: 5
 
-  # ============================================================
-  # Paso 2: plaga + momento/umbral -> medida
-  # ============================================================
+  # PASO 2. Diagnóstico + momento/umbral -> medidas.
 
-  # E1a. Trips antes del acogollado con umbral bajo.
+  # TRIPS. El umbral y el riesgo de depreciar la cosecha condicionan
+  # la recomendación de intervenir.
   - id: E1a
-    si: [trips, antes_del_acogollado, trips_1_a_3_por_planta]
+    si: [trips, antes_del_acogollado, trips_1_a_3_por_planta, riesgo_depreciar_cosecha]
     entonces: accion_intervenir_trips
-    prioridad: 8
+    prioridad: 10
 
-  # E1b. Trips después del acogollado con umbral alto.
   - id: E1b
-    si: [trips, despues_del_acogollado, trips_10_a_25_por_planta]
+    si: [trips, despues_del_acogollado, trips_10_a_25_por_planta, riesgo_depreciar_cosecha]
     entonces: accion_intervenir_trips
-    prioridad: 8
+    prioridad: 10
 
-  # E1c. Trips con depredadores presentes: conservarlos.
   - id: E1c
     si: [trips, hay_depredadores]
-    entonces: accion_conservar_depredadores
-    prioridad: 6
+    entonces: accion_conservar_fauna_auxiliar
+    prioridad: 5
 
-  # E1d. Trips: colocar trampas azules en invernadero.
   - id: E1d
-    si: [trips]
+    si: [trips, en_invernadero]
     entonces: accion_trampas_azules
-    prioridad: 4
+    prioridad: 5
 
-  # E2a. Orugas con larvas en primeros estadios: intervenir.
+  # ORUGAS.
   - id: E2a
     si: [orugas, larvas_primeros_estadios]
     entonces: accion_intervenir_orugas
-    prioridad: 8
+    prioridad: 10
 
-  # E2b. Orugas: medidas culturales.
   - id: E2b
     si: [orugas]
     entonces: accion_medidas_orugas
-    prioridad: 4
+    prioridad: 5
 
-  # E5a. Ataque importante de minadores sin depredadores: intervenir.
+  # MINADORES. La aplicación de estas medidas a mosca de la remolacha
+  # es una decisión de modelado del grupo.
   - id: E5a
-    si: [plaga_minadora, ataque_importante_minadora, sin_depredadores]
+    si: [plaga_minadora, ataque_importante_minador, sin_depredadores]
     entonces: accion_intervenir_minadora
-    prioridad: 8
+    prioridad: 10
 
-  # E5b. Ataque importante de minadores con depredadores: conservarlos.
   - id: E5b
-    si: [plaga_minadora, ataque_importante_minadora, hay_depredadores]
-    entonces: accion_conservar_parasitoides
-    prioridad: 6
+    si: [plaga_minadora, ataque_importante_minador, hay_depredadores]
+    entonces: accion_conservar_fauna_auxiliar
+    prioridad: 5
 
-  # E5c. Minadores: destruir hojas minadas en semillero y favorecer parasitoides.
   - id: E5c
     si: [plaga_minadora]
     entonces: accion_destruir_hojas_minadas
     prioridad: 5
 
-  # E6. Pulguilla: adelantar la siembra y mantener limpios los márgenes.
+  # PULGUILLA.
   - id: E6
     si: [pulguilla]
     entonces: accion_medidas_pulguilla
-    prioridad: 4
+    prioridad: 5
 
-  # E7. Podredumbre gris: eliminar plantas infectadas y restos.
+  # PODREDUMBRES.
   - id: E7
     si: [podredumbre_gris]
     entonces: accion_eliminar_plantas_restos
-    prioridad: 8
+    prioridad: 10
 
-  # E8. Podredumbre blanca: solarización, evitar humedad y retirar restos.
   - id: E8
     si: [podredumbre_blanca]
     entonces: accion_medidas_podredumbre_blanca
     prioridad: 5
 
-  # E9a. Mildiu con condiciones favorables: intervenir.
+  # MILDIU.
   - id: E9a
     si: [mildiu_lechuga, temp_10_a_17, humedad_alta]
     entonces: accion_intervenir_mildiu
-    prioridad: 8
+    prioridad: 10
 
-  # E9b. Mildiu: medidas culturales.
   - id: E9b
     si: [mildiu_lechuga]
     entonces: accion_medidas_culturales_mildiu
-    prioridad: 4
+    prioridad: 5
 
-  # E10. Cercospora: evitar humedad y nitrógeno, rotación larga.
+  # CERCOSPORA.
   - id: E10
     si: [cercospora]
     entonces: accion_medidas_cercospora
     prioridad: 5
 
-  # E11a. Bacteria marginal: medidas preventivas desde el primer síntoma.
+  # BACTERIA MARGINAL. La guía permite anticiparse si hay historial
+  # y condiciones favorables; no especifica el intervalo 10-17 °C.
   - id: E11a
     si: [bacteria_marginal]
     entonces: accion_medidas_bacteria
     prioridad: 5
 
-  # E11b. Bacteria con historial y condiciones favorables: intervención anticipada.
   - id: E11b
-    si: [historial_bacteria, temp_10_a_17, humedad_alta]
+    si: [historial_bacteria, humedad_alta]
     entonces: accion_intervenir_bacteria_anticipado
-    prioridad: 9
+    prioridad: 10
 
-  # E12. Nematodo: eliminar raíces, solarización y rotación.
+  # NEMATODOS.
   - id: E12
     si: [nematodo]
     entonces: accion_medidas_nematodo

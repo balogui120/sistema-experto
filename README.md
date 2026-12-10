@@ -137,7 +137,7 @@ dosier relaciona con el mildiu (fila E9).
 .
 ├── conocimiento/
 │   ├── reglas.yaml          # preguntas, incompatibles, acciones y reglas
-│   └── casos.yaml           # 22 casos de prueba sacados del dosier
+│   └── casos.yaml           # 24 casos de prueba sacados del dosier
 ├── asistente/
 │   ├── __init__.py
 │   ├── motor.py             # encadenamientos y estrategias
@@ -156,9 +156,10 @@ dosier relaciona con el mildiu (fila E9).
 
 `conocimiento/reglas.yaml` contiene:
 
-- **28 preguntas** para los hechos que se preguntan al usuario.
-- **3 pares de hechos incompatibles**.
-- **17 descripciones de acciones**, para no meter el texto de las medidas en el
+- **30 preguntas** para los hechos que se preguntan al usuario.
+- **3 pares de hechos incompatibles** (incluye galerías con y sin zonas
+  blanquecinas, que son descripciones excluyentes).
+- **16 descripciones de acciones**, para no meter el texto de las medidas en el
   código.
 - **32 reglas**:
   - 11 reglas de diagnóstico (S1-S13, sin S6 ni S10);
@@ -182,16 +183,19 @@ motivo:
 | Distinguir minadora de mosca de la remolacha con dos hechos nuevos. | S3, S4 | Las dos producen galerías. Se pregunta si hay zonas blanquecinas o larvas al trasluz: si las hay, mosca de la remolacha; si no, minadora. |
 | Distinguir mildiu, cercospora y bacteria con hechos específicos. | S9, S11, S12 | Las tres producen manchas. Se usan la masa blanca en el envés, el halo rojizo y las manchas necrosadas con lesión en el nervio central. |
 | Distinguir podredumbre gris y blanca. | S7, S8 | La capa gris apunta a Botrytis; el moho blanco con puntos negros, a Sclerotinia. |
-| Concretar el umbral de trips. | E1 | Antes del acogollado se usa 1-3 trips por planta; después, 10-25. Si se cumple el umbral alto, una regla infiere el bajo. |
+| Concretar el umbral de trips. | E1 | Antes del acogollado se usa 1-3 trips por planta; después, 10-25. Los umbrales son acumulativos: si se cumple el alto, una regla (D1) infiere el bajo. |
+| Condicionar la intervención contra trips al riesgo de depreciar la cosecha. | E1 | El dosier indica que, sin virus TSWV, solo se interviene si hay riesgo de depreciar la cosecha. Se modela como premisa `riesgo_depreciar_cosecha`. |
+| Recomendar trampas azules solo en invernadero. | E1 | El dosier sitúa las trampas azules en invernadero; se añade la premisa `en_invernadero` para no recomendarlas al aire libre. |
+| Unificar depredadores y parasitoides en una sola acción de fauna auxiliar. | E3, E5 | Ambos son fauna auxiliar beneficiosa. Una única acción `accion_conservar_fauna_auxiliar` evita duplicar medidas con el mismo efecto. |
 | Concretar «ataques importantes» de minadora. | E5 | Se interpreta como más del 20 % de las plantas con galerías. Es una decisión del grupo, no un número del dosier. |
 | Concretar el momento de intervención contra orugas. | E2 | No hay umbral: se interviene solo si la mayoría de las larvas están en primeros estadios. |
 | Decidir qué hacer con plagas sin umbral. | E8, E12 | Podredumbre blanca y nematodo no tienen umbral definido. Al diagnosticarlas se recomiendan medidas preventivas y retirada de restos, sin prescribir productos químicos. |
 | Asimilar la mosca de la remolacha a las medidas de minadora. | S4, E5 | El dosier solo tiene una fila de medida para minadores. Se documenta esta simplificación. |
-| Anticipar la intervención contra bacteria marginal. | E11 | Se aplican medidas preventivas desde el primer síntoma y se anticipa la intervención si hay historial, 10-17 °C y humedad alta. |
+| Anticipar la intervención contra bacteria marginal. | E11 | Se aplican medidas preventivas desde el primer síntoma y se anticipa la intervención si hay historial y humedad alta. No se exige el rango 10-17 °C: el dosier solo atribuye ese rango al mildiu (E9), no a la bacteria. |
 | No recomendar fitosanitarios. | — | Elegir un producto fitosanitario corresponde a un usuario profesional. El sistema solo recomienda medidas no químicas o consultar a un técnico. |
 | Mostrar todas las acciones cuando hay varias plagas. | — | Una planta puede tener trips y mildiu a la vez. El encadenamiento hacia delante no se queda con la primera conclusión. |
 | No incluir el hecho `cultivo` en las reglas. | — | Al ser un sistema solo de lechuga, no hace falta distinguir cultivos. La incompatibilidad `cultivo_lechuga`/`cultivo_espinaca` del dosier queda fuera por la misma razón. |
-| Usar prioridades 10 para diagnósticos, 9 para intervención anticipada, 8 para intervenciones, 5-6 para conservación y medidas importantes, y 4 para medidas culturales. | — | Permite que la estrategia de prioridad tenga un orden razonable y deja la estrategia de especificidad como alternativa. |
+| Usar tres niveles de prioridad: 10 para diagnósticos e intervenciones, 5 para medidas preventivas y hechos intermedios de grupo (D2-D3) y 1 para el hecho intermedio de umbral (D1). | — | Simplifica el orden de la estrategia de prioridad y deja la estrategia de especificidad como alternativa. |
 
 ### Cómo se leen los casos
 
@@ -202,8 +206,10 @@ convierta en booleanos.
 - `espera`: conclusiones que deben aparecer.
 - `no_espera`: conclusiones que no deben aparecer.
 
-Los 22 casos incluyen situaciones normales, casos límite (S3/S4, S9/S11),
-varias plagas a la vez y un caso sin ninguna acción.
+Los 24 casos incluyen situaciones normales, casos límite (S3/S4, S9/S11),
+varias plagas a la vez, un caso sin ninguna acción y casos negativos que
+comprueban que no se interviene sin `riesgo_depreciar_cosecha` (C23) ni se
+recomiendan trampas azules fuera del invernadero (C24).
 
 ## Cómo ampliar el sistema
 
