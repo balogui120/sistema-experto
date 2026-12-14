@@ -16,14 +16,13 @@ no contiene síntomas, umbrales ni diagnósticos: todo eso vive en los YAML.
 | Estructura del repositorio | Hecha |
 | Base de conocimiento (`reglas.yaml`) | Hecha |
 | Casos de prueba (`casos.yaml`) | Hechos |
-| Motor de inferencia y explicaciones | Pendiente |
-| Validador de la base | Pendiente |
-| Controlador difuso, simulación y gráficas | Pendiente |
-| Órdenes del CLI | Esqueleto creado; lógica pendiente |
+| Motor de inferencia y explicaciones | Implementado |
+| Validador de la base | Implementado |
+| Controlador difuso, simulación y gráficas | Implementado |
+| Órdenes del CLI | Implementadas |
 
-Las cuatro órdenes ya existen en `cli.py`, pero de momento responden que su
-lógica está pendiente de implementar. La base de conocimiento y los casos ya
-están escritos y comprobados.
+Las cuatro órdenes (`diagnosticar`, `simular`, `validar`, `probar`) están
+implementadas en `cli.py`.
 
 ## Requisitos e instalación
 
@@ -62,12 +61,12 @@ Debe mostrar las cuatro órdenes: `diagnosticar`, `simular`, `validar` y
 ### Diagnosticar
 
 ```bash
-python3 cli.py diagnosticar
+python3 cli.py diagnosticar --estrategia prioridad
 ```
 
-El programa hará preguntas de sí o no sobre lo que se ve en la planta. El
-usuario puede responder `si` o `no`. Durante las preguntas se podrá pedir una
-explicación y al final se podrá pedir el razonamiento completo:
+El programa hace preguntas de sí o no sobre lo que se ve en la planta. El
+usuario puede responder `si` o `no`. Durante las preguntas se puede pedir una
+explicación y al final se puede pedir el razonamiento completo:
 
 - `porque`: explica por qué se está preguntando ese hecho y qué regla lo
   necesita.
@@ -75,16 +74,13 @@ explicación y al final se podrá pedir el razonamiento completo:
   utilizadas.
 - `salir`: termina el diagnóstico.
 
-La estrategia se elegirá al ejecutar, con la opción prevista
-`--estrategia prioridad` o `--estrategia especificidad`:
+La estrategia se elige al ejecutar con `--estrategia prioridad` o
+`--estrategia especificidad` (por defecto `prioridad`):
 
 - **Prioridad:** atiende primero las reglas con mayor `prioridad`.
 - **Especificidad:** atiende primero las reglas con más premisas.
 
-Mientras el motor no esté implementado, el CLI solo muestra el esqueleto de las
-órdenes.
-
-El diagnóstico mostrará todas las plagas y acciones aplicables, no solo la
+El diagnóstico muestra todas las plagas y acciones aplicables, no solo la
 primera. Esto es importante porque una planta puede tener trips y mildiu a la
 vez.
 
@@ -94,14 +90,15 @@ vez.
 python3 cli.py validar
 ```
 
-Comprobará:
+Comprueba:
 
-- reglas que nunca se pueden disparar;
+- premisas huérfanas (sin pregunta ni regla que las concluya);
 - ciclos entre hechos;
-- premisas sin pregunta y sin regla que las concluya;
-- pares de hechos incompatibles.
+- reglas imposibles por premisas incompatibles o conclusiones incompatibles;
+- acciones declaradas sin regla o conclusiones de acción sin descripción;
+- pares de hechos incompatibles mal formados, duplicados o desconocidos.
 
-La orden devolverá un resumen y un código de salida distinto de cero si hay
+La orden devuelve un resumen y código de salida distinto de cero si hay
 errores.
 
 ### Pasar los casos de prueba
@@ -117,7 +114,8 @@ lugar de preguntar. Para cada caso comprueba:
 - que no aparece ninguna de `no_espera`.
 
 Al final indica cuántos casos pasan y cuáles fallan, con el detalle de las
-conclusiones que faltan o sobran.
+conclusiones que faltan o sobran. Devuelve código distinto de cero si hay
+fallos.
 
 ### Simular el control difuso
 
@@ -125,11 +123,11 @@ conclusiones que faltan o sobran.
 python3 cli.py simular
 ```
 
-Ejecutará la simulación del riego con el controlador difuso y con un
-controlador de referencia, comparará ambos y guardará las gráficas y las
-métricas en `resultados/`. Entre las métricas estará el número de horas con el
-suelo encharcado y temperaturas entre 10 y 17 °C, las condiciones que el
-dosier relaciona con el mildiu (fila E9).
+Ejecuta la simulación del riego con el controlador difuso y con un controlador
+de referencia on-off, los compara y guarda gráficas y métricas en `resultados/`.
+Entre las métricas está el número de horas con el suelo encharcado y
+temperaturas entre 10 y 17 °C, las condiciones que el dosier relaciona con el
+mildiu (fila E9).
 
 ## Estructura del repositorio
 
@@ -196,6 +194,10 @@ motivo:
 | Mostrar todas las acciones cuando hay varias plagas. | — | Una planta puede tener trips y mildiu a la vez. El encadenamiento hacia delante no se queda con la primera conclusión. |
 | No incluir el hecho `cultivo` en las reglas. | — | Al ser un sistema solo de lechuga, no hace falta distinguir cultivos. La incompatibilidad `cultivo_lechuga`/`cultivo_espinaca` del dosier queda fuera por la misma razón. |
 | Usar tres niveles de prioridad: 10 para diagnósticos e intervenciones, 5 para medidas preventivas y hechos intermedios de grupo (D2-D3) y 1 para el hecho intermedio de umbral (D1). | — | Simplifica el orden de la estrategia de prioridad y deja la estrategia de especificidad como alternativa. |
+| Definir funciones difusas y reglas de riego concretas. | — | El dosier solo propone variables/etiquetas/rangos. Se usan trapezoidales/triangulares y reglas Mamdani conservadoras (no regar con suelo húmedo/encharcado; con suelo seco aumentar riego según temperatura). |
+| Usar un controlador on-off como referencia. | — | Permite comparar el difuso con una estrategia simple (20 min si <35%, 8 min si <55%, 0 en otro caso) bajo el mismo escenario. |
+| Definir "encharcado" como humedad >= 80% en la simulación. | — | Hace operativa la métrica pedida (horas encharcado con 10–17 °C) y coincide con el inicio del conjunto difuso `encharcado`. |
+| Modelar la humedad con dinámica discreta horaria simple. | — | No hay modelo físico en el dosier; se usa un balance didáctico (riego/lluvia + evapotranspiración por temperatura + drenaje) con semilla fija para reproducibilidad. |
 
 ### Cómo se leen los casos
 
@@ -210,6 +212,33 @@ Los 24 casos incluyen situaciones normales, casos límite (S3/S4, S9/S11),
 varias plagas a la vez, un caso sin ninguna acción y casos negativos que
 comprueban que no se interviene sin `riesgo_depreciar_cosecha` (C23) ni se
 recomiendan trampas azules fuera del invernadero (C24).
+
+## Detalles de implementación
+
+- **Motor (`asistente/motor.py`):** encadenamiento hacia delante por saturación
+  (punto fijo) con traza de reglas disparadas; selección de pregunta relevante
+  por estrategia (`prioridad` o `especificidad`); encadenamiento hacia atrás
+  para justificar premisas en `porque`. Los hechos no respondidos en modo
+  interactivo se tratan como desconocidos; en `probar`, los preguntables no
+  indicados se consideran `no`.
+- **Explicación (`asistente/explicacion.py`):** `porque` muestra las reglas que
+  necesitan el hecho y su objetivo; `como` reconstruye la cadena de reglas y
+  premisas hasta las respuestas del usuario.
+- **Validador (`asistente/validador.py`):** revisa premisas huérfanas, ciclos,
+  incompatibles inválidos, reglas con premisas incompatibles y acciones sin
+  cobertura/descripción. Devuelve código != 0 si hay errores.
+- **Control difuso (`asistente/difuso.py`):** Mamdani con fuzzificación por
+  funciones trapezoidales/triangulares y desfuzzificación por centroide
+  discreto (paso 0.1 min). Reglas (humedad x temperatura -> riego): seca/fría
+  -> poco; seca/templada -> medio; seca/calurosa -> mucho; húmeda/fría -> nada;
+  húmeda/templada -> nada; húmeda/calurosa -> poco; encharcada/* -> nada.
+- **Simulación (`asistente/simulacion.py`):** modelo horario de humedad con
+  aporte por riego/lluvia y pérdidas por evapotranspiración (dependiente de
+  temperatura), absorción base y drenaje sobre el umbral de encharcamiento.
+  Compara el controlador difuso con un on-off de referencia (20 min si <35%,
+  8 min si <55%, 0 min en otro caso). Semilla fija para reproducibilidad.
+- **Métrica de mildiu:** se reportan horas con suelo encharcado (`humedad >= 80%`)
+  y temperatura entre 10 y 17 °C, condición de riesgo asociada a E9 en el dosier.
 
 ## Cómo ampliar el sistema
 
@@ -241,9 +270,10 @@ medirá, entre otras cosas, las horas de encharcamiento con 10-17 °C.
 
 ## Limitaciones actuales
 
-- El motor, el validador, el controlador difuso y las gráficas todavía no
-  están implementados.
-- Los rangos del control difuso son una propuesta inicial.
+- Los rangos y funciones del control difuso son una propuesta didáctica, no
+  valores calibrados de campo.
+- El modelo de suelo es simplificado (no considera tipo de suelo, drenaje real,
+  radiación, viento ni estado fenológico).
 - El sistema no sustituye a un técnico ni elige productos fitosanitarios.
 
 ## Referencias
