@@ -195,9 +195,10 @@ motivo:
 | No incluir el hecho `cultivo` en las reglas. | — | Al ser un sistema solo de lechuga, no hace falta distinguir cultivos. La incompatibilidad `cultivo_lechuga`/`cultivo_espinaca` del dosier queda fuera por la misma razón. |
 | Usar tres niveles de prioridad: 10 para diagnósticos e intervenciones, 5 para medidas preventivas y hechos intermedios de grupo (D2-D3) y 1 para el hecho intermedio de umbral (D1). | — | Simplifica el orden de la estrategia de prioridad y deja la estrategia de especificidad como alternativa. |
 | Definir funciones difusas y reglas de riego concretas. | — | El dosier solo propone variables/etiquetas/rangos. Se usan trapezoidales/triangulares y reglas Mamdani conservadoras (no regar con suelo húmedo/encharcado; con suelo seco aumentar riego según temperatura). |
+| Hacer que la salida difusa `nada` sea un singleton en 0 min. | — | Con un trapecio con soporte a la derecha, el centroide de "nada" quedaba en ~1 min aun con activación plena, por lo que el controlador regaba algo incluso con suelo húmedo/encharcado (contradiciendo las reglas). Al definir `nada` como 0 exacto, la desborrosificación respeta la decisión de no regar y la comparación con el on-off queda defendible. |
 | Usar un controlador on-off como referencia. | — | Permite comparar el difuso con una estrategia simple (20 min si <35%, 8 min si <55%, 0 en otro caso) bajo el mismo escenario. |
 | Definir "encharcado" como humedad >= 80% en la simulación. | — | Hace operativa la métrica pedida (horas encharcado con 10–17 °C) y coincide con el inicio del conjunto difuso `encharcado`. |
-| Modelar la humedad con dinámica discreta horaria simple. | — | No hay modelo físico en el dosier; se usa un balance didáctico (riego/lluvia + evapotranspiración por temperatura + drenaje) con semilla fija para reproducibilidad. |
+| Modelar la humedad con dinámica discreta horaria simple. | — | No hay modelo físico en el dosier; se usa un balance didáctico (riego/lluvia + evapotranspiración por temperatura + drenaje) con semilla fija para reproducibilidad. Se simula por horas (7 días) como adaptación del bucle minuto a minuto de la sesión 4, adecuada a la unidad "minutos de riego al día". |
 
 ### Cómo se leen los casos
 

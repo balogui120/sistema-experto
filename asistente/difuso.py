@@ -74,7 +74,9 @@ def fuzzificar_temperatura(temperatura: float) -> dict[str, float]:
 # Salida: conjuntos difusos para tiempo de riego (minutos)
 def pertenencia_salida(etiqueta: str, x: float) -> float:
     if etiqueta == "nada":
-        return trapecio(x, -1, 0, 0, 3)
+        # Singleton en 0: "nada" debe desborrosificar a 0 min. Un trapecio con
+        # soporte a la derecha desplazaba el centroide y provocaba riego espurio.
+        return 1.0 if x == 0.0 else 0.0
     if etiqueta == "poco":
         return triangular(x, 2, 7, 12)
     if etiqueta == "medio":
