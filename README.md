@@ -66,13 +66,14 @@ python3 cli.py diagnosticar --estrategia prioridad
 
 El programa hace preguntas de sí o no sobre lo que se ve en la planta. El
 usuario puede responder `si` o `no`. Durante las preguntas se puede pedir una
-explicación y al final se puede pedir el razonamiento completo:
+explicación; al final se puede pedir el razonamiento completo:
 
 - `porque`: explica por qué se está preguntando ese hecho y qué regla lo
   necesita.
-- `como`: explica cómo se ha llegado a las conclusiones, nombrando las reglas
-  utilizadas.
 - `salir`: termina el diagnóstico.
+- `como` (solo al final): explica cómo se ha llegado a las conclusiones,
+  nombrando las reglas utilizadas. Durante las preguntas no está disponible
+  porque todavía no se ha concluido ninguna acción.
 
 La estrategia se elige al ejecutar con `--estrategia prioridad` o
 `--estrategia especificidad` (por defecto `prioridad`):

@@ -32,7 +32,7 @@ def preguntar_por_consola(base):
     def preguntar(hecho: str, consulta: Consulta) -> bool:
         while True:
             try:
-                resp = sin_tildes(input(f"\n{base.preguntas[hecho]} (si/no/porque/como/salir) > ")).strip().lower()
+                resp = sin_tildes(input(f"\n{base.preguntas[hecho]} (si/no/porque/salir) > ")).strip().lower()
             except EOFError:
                 raise Salir
             if resp in ("si", "s"):
@@ -41,19 +41,17 @@ def preguntar_por_consola(base):
                 return False
             if resp in ("porque", "por que", "?"):
                 print(explicar_por_que(base, hecho, consulta))
-            elif resp == "como":
-                print(explicar_como(base, consulta.traza, consulta.hechos))
             elif resp in ("salir", "q"):
                 raise Salir
             else:
-                print("Responde si, no, porque, como o salir.")
+                print("Responde si, no, porque o salir.")
 
     return preguntar
 
 
 def cmd_diagnosticar(estrategia: str) -> int:
     base = cargar_base()
-    print("Diagnóstico del huerto (lechuga). Responde si/no; también «porque», «como» o «salir».")
+    print("Diagnóstico del huerto (lechuga). Responde si/no; también «porque» o «salir». Al final podrás pedir «como».")
     consulta = Consulta(base, preguntar_por_consola(base), estrategia)
     resultado = consulta.diagnosticar()
     print("\n" + formatear_resultado(base, resultado))
