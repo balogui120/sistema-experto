@@ -1,198 +1,144 @@
-"""Simulación del riego y cálculo de métricas.
+"""Simulación del riego y métricas.
 
-Modelo discreto por horas. Compara el controlador difuso con un controlador
-de referencia on-off. No contiene conocimiento agronómico del YAML; solo
-parámetros del modelo físico simulado (documentados en README).
+Modelo sencillo de la humedad del suelo, paso de una hora. El controlador
+decide UNA vez al día (a las 7:00) cuántos minutos regar, que es lo que pide
+el enunciado («minutos de riego al día»). Todos los controladores se prueban
+con el mismo clima, para que la comparación sea justa.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import math
+from dataclasses import dataclass
 from typing import Callable
 
 import numpy as np
 
 from asistente.difuso import calcular_minutos_riego
 
+# ---- parámetros del modelo (decisiones del grupo, ver README) ----
+HORA_RIEGO = 7              # hora a la que se decide y se riega
+INFILTRACION = 0.5          # % de humedad que sube por cada minuto de riego
+LLUVIA_A_HUMEDAD = 1.0      # % de humedad que sube por cada mm de lluvia
+EVAPORACION = 0.02          # % que baja por hora y por grado de temperatura
+ABSORCION = 0.03            # % que consumen las plantas por hora
+UMBRAL_DRENAJE = 80.0       # por encima de esto el suelo drena (se encharca)
+TASA_DRENAJE = 0.08         # fracción del exceso que drena cada hora
+ENCHARCADO = 80.0           # % a partir del cual se cuenta «suelo encharcado»
+SECO = 30.0                 # % por debajo del cual se cuenta «suelo seco»
+
 
 @dataclass
-class PasoSimulacion:
-    hora: int
-    dia: int
-    hora_del_dia: int
-    temperatura: float
-    humedad_suelo: float
-    lluvia_mm: float
-    riego_min: float
-    riego_mm: float
+class Clima:
+    temp_dia: list[float]      # temperatura media de cada día (°C)
+    lluvia: list[float]        # mm de lluvia en cada hora
 
 
 @dataclass
 class ResultadoSimulacion:
     nombre: str
-    pasos: list[PasoSimulacion]
+    temperatura: list[float]
+    humedad: list[float]
+    riego: list[float]         # minutos regados en cada hora (casi todas 0)
     metricas: dict[str, float]
 
 
-def temperatura_horaria(hora: int, temp_media: float = 18.0, amplitud: float = 8.0) -> float:
-    """Perfil diario sinusoidal simple (mínimo de madrugada, máximo tarde)."""
-    # pico a las 15:00
-    fase = (hora % 24 - 15) * 2 * np.pi / 24
-    return float(temp_media + amplitud * np.cos(fase))
+def generar_clima(dias: int, temp_media: float = 14.0, semilla: int = 42) -> Clima:
+    """Clima fresco (10-17 °C es la franja del mildiu) con algunos días de lluvia."""
+    rng = np.random.default_rng(semilla)
+    temp_dia = [temp_media + 3 * math.sin(2 * math.pi * d / 7) + rng.normal(0, 1.5) for d in range(dias)]
+    lluvia = [0.0] * (dias * 24)
+    for d in range(dias):
+        if rng.random() < 0.25:                       # 25 % de días con lluvia
+            mm = rng.uniform(10, 30)
+            for h in range(3, 9):                     # cae de 3:00 a 8:00
+                lluvia[d * 24 + h] = mm / 6
+    return Clima(temp_dia, lluvia)
 
 
-def lluvia_horaria(hora: int, rng: np.random.Generator) -> float:
-    """Lluvia ocasional: algunos episodios por simulación."""
-    # probabilidad pequeña por hora; intensidad moderada
-    if rng.random() < 0.03:
-        return float(rng.uniform(0.5, 3.0))
-    return 0.0
+def temperatura_horaria(hora_del_dia: int, media_dia: float, amplitud: float = 5.0) -> float:
+    """Ciclo diario: mínimo de madrugada, máximo a las 15:00."""
+    return media_dia + amplitud * math.cos((hora_del_dia - 15) * 2 * math.pi / 24)
 
 
-def controlador_referencia(humedad_suelo: float, temperatura_aire: float) -> float:
-    """On-off simple: riega 20 min si está seco, 8 min si medio, nada si húmedo."""
-    if humedad_suelo < 35:
+# ---- controladores: (humedad %, temperatura °C) -> minutos de riego ----
+
+def controlador_on_off(humedad: float, temperatura: float) -> float:
+    """Referencia por umbrales: 20 min si está seco, 8 min si medio, nada si húmedo."""
+    if humedad < 35:
         return 20.0
-    if humedad_suelo < 55:
+    if humedad < 55:
         return 8.0
     return 0.0
 
 
-def simular(
-    nombre: str,
-    controlador: Callable[[float, float], float],
-    dias: int = 7,
-    humedad_inicial: float = 45.0,
-    temp_media: float = 18.0,
-    amplitud_termica: float = 8.0,
-    semilla: int = 42,
-    capacidad_campo: float = 100.0,
-) -> ResultadoSimulacion:
-    rng = np.random.default_rng(semilla)
-    humedad = float(np.clip(humedad_inicial, 0.0, capacidad_campo))
-    pasos: list[PasoSimulacion] = []
-
-    # parámetros del modelo (documentados en README)
-    infiltracion_por_min = 0.35     # % humedad por minuto de riego
-    drenaje_umbral = 80.0           # % a partir de aquí drena/encharcado
-    drenaje_tasa = 0.08             # fracción por hora sobre exceso
-    evap_base = 0.03                # % por hora por grado sobre 0
-    absorcion_planta = 0.05         # % por hora base
-
-    for hora in range(dias * 24):
-        dia = hora // 24
-        hora_del_dia = hora % 24
-        temp = temperatura_horaria(hora, temp_media=temp_media, amplitud=amplitud_termica)
-        lluvia = lluvia_horaria(hora, rng)
-
-        riego_min = float(np.clip(controlador(humedad, temp), 0.0, 30.0))
-        riego_mm = riego_min * 0.5  # conversión simple para reporte
-
-        # actualización de humedad
-        humedad += riego_min * infiltracion_por_min
-        humedad += lluvia * 1.2  # lluvia aporta humedad
-
-        # evapotranspiración depende de temperatura (más con calor)
-        evap = max(0.0, temp) * evap_base
-        # ligera reducción de evap si ya está muy seco
-        if humedad < 20:
-            evap *= 0.5
-        humedad -= evap
-        humedad -= absorcion_planta
-
-        # drenaje si supera umbral de encharcamiento
-        if humedad > drenaje_umbral:
-            humedad -= (humedad - drenaje_umbral) * drenaje_tasa
-
-        humedad = float(np.clip(humedad, 0.0, capacidad_campo))
-
-        pasos.append(
-            PasoSimulacion(
-                hora=hora,
-                dia=dia,
-                hora_del_dia=hora_del_dia,
-                temperatura=round(temp, 2),
-                humedad_suelo=round(humedad, 2),
-                lluvia_mm=round(lluvia, 2),
-                riego_min=round(riego_min, 2),
-                riego_mm=round(riego_mm, 2),
-            )
-        )
-
-    metricas = calcular_metricas(pasos)
-    return ResultadoSimulacion(nombre=nombre, pasos=pasos, metricas=metricas)
+def controlador_temporizador(humedad: float, temperatura: float) -> float:
+    """Referencia de jardín real: 10 minutos cada día, llueva o no."""
+    return 10.0
 
 
-def calcular_metricas(pasos: list[PasoSimulacion]) -> dict[str, float]:
-    if not pasos:
-        return {}
-    humedades = np.array([p.humedad_suelo for p in pasos], dtype=float)
-    temps = np.array([p.temperatura for p in pasos], dtype=float)
-    riegos = np.array([p.riego_min for p in pasos], dtype=float)
+CONTROLADORES: dict[str, Callable[[float, float], float]] = {
+    "difuso": calcular_minutos_riego,
+    "on_off": controlador_on_off,
+    "temporizador": controlador_temporizador,
+}
 
-    # Definición operativa documentada: "encharcado" = humedad >= 80%
-    encharcado = humedades >= 80.0
-    rango_mildiu = (temps >= 10.0) & (temps <= 17.0)
-    horas_encharcado = int(np.sum(encharcado))
-    horas_riesgo_mildiu = int(np.sum(encharcado & rango_mildiu))
 
-    # también horas en rango de mildiu totales (contexto)
-    horas_temp_mildiu = int(np.sum(rango_mildiu))
+def simular(nombre: str, controlador: Callable[[float, float], float], clima: Clima,
+            humedad_inicial: float = 50.0) -> ResultadoSimulacion:
+    humedad = humedad_inicial
+    temps, humedades, riegos = [], [], []
+    for hora in range(len(clima.lluvia)):
+        dia, hora_del_dia = divmod(hora, 24)
+        temp = temperatura_horaria(hora_del_dia, clima.temp_dia[dia])
 
+        riego = 0.0
+        if hora_del_dia == HORA_RIEGO:
+            riego = min(30.0, max(0.0, controlador(humedad, clima.temp_dia[dia])))
+
+        humedad += riego * INFILTRACION + clima.lluvia[hora] * LLUVIA_A_HUMEDAD
+        humedad -= max(0.0, temp) * EVAPORACION + ABSORCION
+        if humedad > UMBRAL_DRENAJE:
+            humedad -= (humedad - UMBRAL_DRENAJE) * TASA_DRENAJE
+        humedad = min(100.0, max(0.0, humedad))
+
+        temps.append(temp)
+        humedades.append(humedad)
+        riegos.append(riego)
+    return ResultadoSimulacion(nombre, temps, humedades, riegos, calcular_metricas(temps, humedades, riegos))
+
+
+def calcular_metricas(temps: list[float], humedades: list[float], riegos: list[float]) -> dict[str, float]:
+    t, h = np.array(temps), np.array(humedades)
+    encharcado = h >= ENCHARCADO
     return {
-        "horas_totales": float(len(pasos)),
-        "horas_encharcado": float(horas_encharcado),
-        "horas_temp_10_17": float(horas_temp_mildiu),
-        "horas_encharcado_y_temp_10_17": float(horas_riesgo_mildiu),
-        "humedad_media": float(np.mean(humedades)),
-        "humedad_min": float(np.min(humedades)),
-        "humedad_max": float(np.max(humedades)),
-        "riego_total_min": float(np.sum(riegos)),
-        "riego_media_min": float(np.mean(riegos)),
-        "horas_riego": float(np.sum(riegos > 0)),
+        "horas_encharcado": int(encharcado.sum()),
+        # la métrica que pide el dosier: suelo encharcado con 10-17 °C (condición del mildiu)
+        "horas_encharcado_10_17": int((encharcado & (t >= 10) & (t <= 17)).sum()),
+        "horas_secas": int((h < SECO).sum()),
+        "humedad_media": float(h.mean()),
+        "riego_total_min": float(sum(riegos)),
     }
 
 
-def comparar_controladores(
-    dias: int = 7,
-    humedad_inicial: float = 45.0,
-    temp_media: float = 18.0,
-    amplitud_termica: float = 8.0,
-    semilla: int = 42,
-) -> list[ResultadoSimulacion]:
-    """Ejecuta el controlador difuso y el de referencia con el mismo escenario."""
-    kwargs = dict(
-        dias=dias,
-        humedad_inicial=humedad_inicial,
-        temp_media=temp_media,
-        amplitud_termica=amplitud_termica,
-        semilla=semilla,
-    )
-    difuso = simular("difuso", calcular_minutos_riego, **kwargs)
-    referencia = simular("referencia_on_off", controlador_referencia, **kwargs)
-    return [difuso, referencia]
+def comparar_controladores(dias: int = 14, humedad_inicial: float = 50.0, semilla: int = 42) -> list[ResultadoSimulacion]:
+    clima = generar_clima(dias, semilla=semilla)
+    return [simular(nombre, ctrl, clima, humedad_inicial) for nombre, ctrl in CONTROLADORES.items()]
 
 
 def resumen_metricas(resultados: list[ResultadoSimulacion]) -> str:
-    lineas = ["Comparación de controladores", "=" * 30, ""]
-    claves = [
-        ("horas_encharcado", "Horas con suelo encharcado (>=80%)"),
-        ("horas_temp_10_17", "Horas con temperatura 10-17 C"),
-        ("horas_encharcado_y_temp_10_17", "Horas encharcado y 10-17 C (riesgo mildiu)"),
-        ("humedad_media", "Humedad media (%)"),
-        ("humedad_min", "Humedad mínima (%)"),
-        ("humedad_max", "Humedad máxima (%)"),
-        ("riego_total_min", "Riego total (min)"),
-        ("riego_media_min", "Riego medio por hora (min)"),
-        ("horas_riego", "Horas con riego"),
-    ]
+    etiquetas = {
+        "horas_encharcado": "Horas con suelo encharcado (>=80%)",
+        "horas_encharcado_10_17": "Horas encharcado y 10-17 °C (riesgo mildiu)",
+        "horas_secas": "Horas con suelo seco (<30%)",
+        "humedad_media": "Humedad media (%)",
+        "riego_total_min": "Riego total (min)",
+    }
+    lineas = ["Comparación de controladores", "=" * 28, ""]
     for r in resultados:
         lineas.append(f"[{r.nombre}]")
-        for clave, etiqueta in claves:
-            valor = r.metricas.get(clave, 0.0)
-            if clave.startswith("horas") or clave == "horas_riego":
-                lineas.append(f"  - {etiqueta}: {int(valor)}")
-            else:
-                lineas.append(f"  - {etiqueta}: {valor:.2f}")
+        for clave, texto in etiquetas.items():
+            valor = r.metricas[clave]
+            lineas.append(f"  - {texto}: {valor:.1f}" if isinstance(valor, float) else f"  - {texto}: {valor}")
         lineas.append("")
-    return "\n".join(lineas).rstrip() + "\n"
+    return "\n".join(lineas)

@@ -1,45 +1,52 @@
 """Motor de inferencia del sistema experto.
 
-Carga la base de conocimiento desde YAML y ejecuta encadenamiento hacia delante
-y hacia atrás con estrategias de resolución de conflictos. No contiene
-síntomas, umbrales ni diagnósticos: todo el conocimiento vive en el YAML.
+Dos encadenamientos sobre la misma base de reglas:
+
+- HACIA DELANTE (``encadenar_adelante``): parte de los hechos conocidos y
+  dispara reglas hasta que no queda ninguna. Lo usa la orden ``probar``.
+- HACIA ATRÁS (``Consulta``): parte de una meta (una acción) y baja a sus
+  premisas; solo pregunta al usuario lo que necesita para demostrarla. Lo usa
+  la orden ``diagnosticar``.
+
+El motor no sabe nada del huerto: síntomas, umbrales y diagnósticos viven en
+``conocimiento/reglas.yaml``.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import yaml
 
-RUTA_BASE = Path(__file__).resolve().parent.parent / "conocimiento" / "reglas.yaml"
-RUTA_CASOS = Path(__file__).resolve().parent.parent / "conocimiento" / "casos.yaml"
+CARPETA = Path(__file__).resolve().parent.parent / "conocimiento"
+RUTA_BASE = CARPETA / "reglas.yaml"
+RUTA_CASOS = CARPETA / "casos.yaml"
 
+
+# ---------------------------------------------------------------- datos
 
 @dataclass
 class Regla:
     id: str
-    si: list[str]
-    entonces: str
+    si: list[str]          # premisas (todas deben cumplirse)
+    entonces: str          # conclusión
     prioridad: int
 
 
 @dataclass
 class BaseConocimiento:
-    preguntas: dict[str, str]
-    incompatibles: list[list[str]]
-    acciones: dict[str, str]
+    preguntas: dict[str, str]        # hecho primitivo -> texto de la pregunta
+    incompatibles: list[list[str]]   # pares de hechos que no pueden ser ciertos a la vez
+    acciones: dict[str, str]         # conclusión final -> texto de la medida
     reglas: list[Regla]
 
 
 @dataclass
 class Disparo:
-    regla_id: str
-    premisas: list[str]
-    conclusion: str
-    prioridad: int
-    especificidad: int
+    """Una regla que se ha disparado (queda en la traza para explicar el «cómo»)."""
+    regla: Regla
 
 
 @dataclass
@@ -47,19 +54,18 @@ class Resultado:
     hechos: dict[str, bool]
     traza: list[Disparo]
     conflicto: str | None = None
+    preguntas_hechas: int = 0
+
+
+class Salir(Exception):
+    """El usuario ha escrito «salir» durante el diagnóstico."""
 
 
 def cargar_base(ruta: str | Path | None = None) -> BaseConocimiento:
-    ruta = Path(ruta) if ruta else RUTA_BASE
-    with open(ruta, encoding="utf-8") as f:
+    with open(ruta or RUTA_BASE, encoding="utf-8") as f:
         datos = yaml.safe_load(f) or {}
     reglas = [
-        Regla(
-            id=str(r["id"]),
-            si=list(r.get("si", [])),
-            entonces=str(r["entonces"]),
-            prioridad=int(r.get("prioridad", 0)),
-        )
+        Regla(str(r["id"]), list(r["si"]), str(r["entonces"]), int(r.get("prioridad", 0)))
         for r in datos.get("reglas", [])
     ]
     return BaseConocimiento(
@@ -71,284 +77,172 @@ def cargar_base(ruta: str | Path | None = None) -> BaseConocimiento:
 
 
 def cargar_casos(ruta: str | Path | None = None) -> list[dict[str, Any]]:
-    ruta = Path(ruta) if ruta else RUTA_CASOS
-    with open(ruta, encoding="utf-8") as f:
-        datos = yaml.safe_load(f) or {}
-    return list(datos.get("casos", []))
-
-
-def es_accion(base: BaseConocimiento, hecho: str) -> bool:
-    return hecho in base.acciones
+    with open(ruta or RUTA_CASOS, encoding="utf-8") as f:
+        return list((yaml.safe_load(f) or {}).get("casos", []))
 
 
 def texto_hecho(base: BaseConocimiento, hecho: str) -> str:
-    if hecho in base.acciones:
-        return base.acciones[hecho]
-    if hecho in base.preguntas:
-        return base.preguntas[hecho]
-    return hecho
+    return base.acciones.get(hecho) or base.preguntas.get(hecho) or hecho
 
 
-def hechos_preguntables(base: BaseConocimiento) -> set[str]:
-    concluidos = {r.entonces for r in base.reglas}
-    return set(base.preguntas.keys()) - concluidos
-
-
-def _normalizar_respuesta(valor: Any) -> bool | None:
+def a_booleano(valor: Any) -> bool:
+    """«si»/«sí»/true -> True; cualquier otra cosa -> False."""
     if isinstance(valor, bool):
         return valor
-    if isinstance(valor, str):
-        v = valor.strip().lower()
-        if v in ("si", "sí", "s", "true", "1"):
-            return True
-        if v in ("no", "n", "false", "0"):
-            return False
-    return None
+    return str(valor).strip().lower() in ("si", "sí", "s", "true", "1")
 
 
-def _contradice_incompatible(base: BaseConocimiento, hechos: dict[str, bool], hecho: str, valor: bool) -> str | None:
-    if not valor:
-        return None
-    for par in base.incompatibles:
-        if hecho in par:
-            for otro in par:
-                if otro != hecho and hechos.get(otro) is True:
-                    return f"{hecho} incompatible con {otro}"
-    return None
+# ------------------------------------------------- estrategias e incompatibles
 
+def clave(regla: Regla, estrategia: str) -> tuple:
+    """Orden de preferencia entre reglas (menor = antes).
 
-def establecer_hecho(base: BaseConocimiento, hechos: dict[str, bool], hecho: str, valor: bool) -> str | None:
-    conflicto = _contradice_incompatible(base, hechos, hecho, valor)
-    if conflicto:
-        return conflicto
-    hechos[hecho] = valor
-    # si un hecho es verdadero, sus incompatibles quedan descartados
-    if valor is True:
-        for par in base.incompatibles:
-            if hecho in par:
-                for otro in par:
-                    if otro != hecho and otro not in hechos:
-                        hechos[otro] = False
-    return None
-
-
-def regla_disponible(regla: Regla, hechos: dict[str, bool]) -> bool | None:
-    """True si dispara, False si es imposible, None si faltan datos."""
-    for premisa in regla.si:
-        valor = hechos.get(premisa)
-        if valor is False:
-            return False
-        if valor is None:
-            return None
-    return True
-
-
-def _clave_estrategia(regla: Regla, estrategia: str) -> tuple:
+    - prioridad: primero la de mayor ``prioridad``; empata la más específica.
+    - especificidad: primero la de más premisas; empata la de mayor prioridad.
+    """
     if estrategia == "especificidad":
         return (-len(regla.si), -regla.prioridad, regla.id)
-    # prioridad por defecto
     return (-regla.prioridad, -len(regla.si), regla.id)
 
 
+def establecer(base: BaseConocimiento, hechos: dict[str, bool], hecho: str, valor: bool) -> str | None:
+    """Anota un hecho. Si es cierto, sus incompatibles desconocidos pasan a falsos.
+
+    Devuelve un texto de error si contradice un incompatible ya cierto.
+    """
+    if valor:
+        for par in base.incompatibles:
+            if hecho in par:
+                for otro in par:
+                    if otro != hecho and hechos.get(otro) is True:
+                        return f"'{hecho}' es incompatible con '{otro}'"
+        for par in base.incompatibles:
+            if hecho in par:
+                for otro in par:
+                    if otro != hecho:
+                        hechos.setdefault(otro, False)
+    hechos[hecho] = valor
+    return None
+
+
+# ------------------------------------------------------ hacia delante
+
 def encadenar_adelante(
     base: BaseConocimiento,
-    hechos_iniciales: dict[str, bool] | None = None,
+    respuestas: dict[str, bool] | None = None,
     estrategia: str = "prioridad",
 ) -> Resultado:
-    hechos: dict[str, bool] = dict(hechos_iniciales or {})
-    traza: list[Disparo] = []
-    disparadas: set[str] = set()
-    conflicto: str | None = None
-
-    cambio = True
-    while cambio:
-        cambio = False
-        candidatas: list[Regla] = []
-        for regla in base.reglas:
-            if regla.id in disparadas:
-                continue
-            estado = regla_disponible(regla, hechos)
-            if estado is True and hechos.get(regla.entonces) is not True:
-                candidatas.append(regla)
-        if not candidatas:
-            break
-        candidatas.sort(key=lambda r: _clave_estrategia(r, estrategia))
-        regla = candidatas[0]
-        disparadas.add(regla.id)
-        # si la conclusión contradice un incompatible ya conocido, se registra
-        c = _contradice_incompatible(base, hechos, regla.entonces, True)
-        if c:
-            conflicto = conflicto or f"Regla {regla.id}: {c}"
-            # no se asienta la conclusión contradictoria, pero se marca disparada
-            continue
-        hechos[regla.entonces] = True
-        traza.append(
-            Disparo(
-                regla_id=regla.id,
-                premisas=list(regla.si),
-                conclusion=regla.entonces,
-                prioridad=regla.prioridad,
-                especificidad=len(regla.si),
-            )
-        )
-        cambio = True
-    return Resultado(hechos=hechos, traza=traza, conflicto=conflicto)
-
-
-def reglas_aplicables(base: BaseConocimiento, hechos: dict[str, bool]) -> list[Regla]:
-    res = []
-    for regla in base.reglas:
-        estado = regla_disponible(regla, hechos)
-        if estado is not False and hechos.get(regla.entonces) is not True:
-            # desconocida o ya lista; nos interesan las que aún pueden aportar
-            if estado is None or estado is True:
-                res.append(regla)
-    return res
-
-
-def seleccionar_pregunta(
-    base: BaseConocimiento,
-    hechos: dict[str, bool],
-    estrategia: str = "prioridad",
-) -> str | None:
-    """Devuelve el siguiente hecho preguntable desconocido relevante."""
-    preguntables = hechos_preguntables(base)
-    candidatas: list[tuple[tuple, str]] = []
-    for regla in base.reglas:
-        if hechos.get(regla.entonces) is True:
-            continue
-        estado = regla_disponible(regla, hechos)
-        if estado is False:
-            continue
-        desconocidas_preg = [p for p in regla.si if hechos.get(p) is None and p in preguntables]
-        desconocidas_total = [p for p in regla.si if hechos.get(p) is None]
-        if not desconocidas_preg:
-            continue
-        clave = _clave_estrategia(regla, estrategia)
-        # desempate: preferir reglas con menos incógnitas para preguntar antes lo más cercano
-        candidatas.append((clave + (len(desconocidas_total),), desconocidas_preg[0]))
-    if not candidatas:
-        # fallback: cualquier preguntable desconocido
-        for p in base.preguntas:
-            if p in preguntables and hechos.get(p) is None:
-                return p
-        return None
-    candidatas.sort(key=lambda x: x[0])
-    return candidatas[0][1]
-
-
-def reglas_que_concluyen(base: BaseConocimiento, hecho: str) -> list[Regla]:
-    return [r for r in base.reglas if r.entonces == hecho]
-
-
-def reglas_que_usan(base: BaseConocimiento, hecho: str) -> list[Regla]:
-    return [r for r in base.reglas if hecho in r.si]
-
-
-def puede_deducirse(base: BaseConocimiento, hecho: str, hechos: dict[str, bool], estrategia: str = "prioridad") -> bool:
-    """Encadenamiento hacia atrás simplificado: ¿el hecho es alcanzable?"""
-    if hechos.get(hecho) is True:
-        return True
-    if hechos.get(hecho) is False:
-        # si es false, solo deducible si alguna regla lo concluye (caso raro)
-        pass
-    for regla in reglas_que_concluyen(base, hecho):
-        if all(puede_deducirse_premisa(base, p, hechos, estrategia, set()) for p in regla.si):
-            return True
-    return False
-
-
-def puede_deducirse_premisa(
-    base: BaseConocimiento,
-    hecho: str,
-    hechos: dict[str, bool],
-    estrategia: str,
-    visitados: set[str],
-) -> bool:
-    if hechos.get(hecho) is True:
-        return True
-    if hechos.get(hecho) is False:
-        return False
-    if hecho in visitados:
-        return False
-    visitados.add(hecho)
-    # si es preguntable, se considera potencialmente obtenible
-    if hecho in base.preguntas and not reglas_que_concluyen(base, hecho):
-        return True
-    reglas = reglas_que_concluyen(base, hecho)
-    if not reglas:
-        # desconocido y sin regla/pregunta: inalcanzable como verdadero
-        return False
-    for regla in reglas:
-        if all(puede_deducirse_premisa(base, p, hechos, estrategia, set(visitados)) for p in regla.si):
-            return True
-    return False
-
-
-def diagnosticar_interactivo(
-    base: BaseConocimiento,
-    estrategia: str = "prioridad",
-    entrada: callable = input,
-    salida: callable = print,
-) -> Resultado:
+    """Dispara reglas hasta saturar. Lo que no está en ``respuestas`` es falso."""
     hechos: dict[str, bool] = {}
     traza: list[Disparo] = []
-    preguntar = hechos_preguntables(base)
+    conflicto: str | None = None
+    disparadas: set[str] = set()
+
+    for hecho, valor in (respuestas or {}).items():
+        error = establecer(base, hechos, hecho, valor)
+        conflicto = conflicto or error
 
     while True:
-        # propagar
-        res = encadenar_adelante(base, hechos, estrategia)
-        hechos = res.hechos
-        # añadir disparos nuevos a traza acumulada
-        vistos = {(d.regla_id, d.conclusion) for d in traza}
-        for d in res.traza:
-            if (d.regla_id, d.conclusion) not in vistos:
-                traza.append(d)
-                vistos.add((d.regla_id, d.conclusion))
-
-        objetivo = seleccionar_pregunta(base, hechos, estrategia)
-        if objetivo is None:
-            return Resultado(hechos=hechos, traza=traza, conflicto=res.conflicto)
-
-        pregunta = base.preguntas.get(objetivo, objetivo)
-        while True:
-            salida(f"\n{pregunta} (si/no/porque/como/salir)")
-            resp = entrada("> ").strip().lower()
-            if resp in ("salir", "q", "exit", "quit"):
-                return Resultado(hechos=hechos, traza=traza, conflicto=res.conflicto)
-            if resp in ("porque", "por que", "porqué", "¿por que?", "¿por qué?", "por qué", "¿porque?"):
-                from asistente.explicacion import explicar_por_que
-
-                salida(explicar_por_que(base, objetivo, hechos, estrategia))
-                continue
-            if resp in ("como", "cómo", "¿como?", "¿cómo?"):
-                from asistente.explicacion import explicar_como
-
-                salida(explicar_como(base, traza, hechos))
-                continue
-            valor = _normalizar_respuesta(resp)
-            if valor is None:
-                salida("Responde si, no, porque, como o salir.")
-                continue
-            conflicto = establecer_hecho(base, hechos, objetivo, valor)
-            if conflicto:
-                salida(f"Respuesta incompatible: {conflicto}. Se mantiene el hecho anterior.")
-                continue
-            # si respondemos no, nada más; si si, propagar en bucle
+        # conjunto conflicto: reglas con todas las premisas ciertas y aún útiles
+        aplicables = [
+            r for r in base.reglas
+            if r.id not in disparadas
+            and hechos.get(r.entonces) is not True
+            and all(hechos.get(p) is True for p in r.si)
+        ]
+        if not aplicables:
             break
+        regla = min(aplicables, key=lambda r: clave(r, estrategia))  # resolución del conflicto
+        disparadas.add(regla.id)
+        error = establecer(base, hechos, regla.entonces, True)
+        if error:
+            conflicto = conflicto or f"Regla {regla.id}: {error}"
+            continue
+        traza.append(Disparo(regla))
+    return Resultado(hechos, traza, conflicto)
 
+
+# ------------------------------------------------------- hacia atrás
+
+class Consulta:
+    """Diagnóstico dirigido por metas.
+
+    ``preguntar(hecho, consulta)`` es una función que le da el CLI y devuelve
+    True/False; el motor no sabe de pantallas ni de teclado.
+    """
+
+    def __init__(
+        self,
+        base: BaseConocimiento,
+        preguntar: Callable[[str, "Consulta"], bool],
+        estrategia: str = "prioridad",
+    ):
+        self.base = base
+        self.preguntar = preguntar
+        self.estrategia = estrategia
+        self.hechos: dict[str, bool] = {}
+        self.traza: list[Disparo] = []
+        self.pila: list[Regla] = []      # reglas que se están intentando demostrar (para el «por qué»)
+        self.preguntas_hechas = 0
+        self.conflicto: str | None = None
+
+    def reglas_de(self, hecho: str) -> list[Regla]:
+        reglas = [r for r in self.base.reglas if r.entonces == hecho]
+        return sorted(reglas, key=lambda r: clave(r, self.estrategia))
+
+    def demostrar(self, hecho: str) -> bool:
+        """¿Es cierto ``hecho``? Primero por reglas; si no, preguntando."""
+        if hecho in self.hechos:                       # ya sabido: no se vuelve a preguntar
+            return self.hechos[hecho]
+
+        for regla in self.reglas_de(hecho):
+            self.pila.append(regla)
+            # all() para en cuanto una premisa falla: no se pregunta el resto
+            demostrada = all(self.demostrar(p) for p in regla.si)
+            self.pila.pop()
+            if demostrada:
+                self.traza.append(Disparo(regla))
+                self._anotar(hecho, True)
+                return True
+
+        if hecho in self.base.preguntas and hecho not in self.hechos:
+            self.preguntas_hechas += 1
+            self._anotar(hecho, self.preguntar(hecho, self))
+        else:
+            self.hechos.setdefault(hecho, False)
+        return self.hechos[hecho]
+
+    def _anotar(self, hecho: str, valor: bool) -> None:
+        error = establecer(self.base, self.hechos, hecho, valor)
+        if error:
+            self.conflicto = self.conflicto or error
+            self.hechos[hecho] = False
+
+    def diagnosticar(self) -> Resultado:
+        """Intenta demostrar cada acción posible, empezando por la más prioritaria."""
+        def mejor_regla(accion: str):
+            reglas = self.reglas_de(accion)
+            return clave(reglas[0], self.estrategia) if reglas else (0, 0, accion)
+
+        metas = sorted(self.base.acciones, key=mejor_regla)
+        try:
+            for meta in metas:
+                self.demostrar(meta)
+        except Salir:
+            pass
+        return Resultado(self.hechos, self.traza, self.conflicto, self.preguntas_hechas)
+
+
+# --------------------------------------------------------- casos de prueba
 
 def ejecutar_caso(base: BaseConocimiento, caso: dict[str, Any], estrategia: str = "prioridad") -> Resultado:
-    hechos: dict[str, bool] = {}
-    respuestas = caso.get("respuestas", {}) or {}
-    for hecho, valor in respuestas.items():
-        v = _normalizar_respuesta(valor)
-        if v is not None:
-            hechos[hecho] = v
-    # todo lo preguntable no indicado se considera no (según README/casos)
-    preguntables = hechos_preguntables(base)
-    for hecho in preguntables:
-        if hecho not in hechos:
-            hechos[hecho] = False
-    # también marcar como no premisas preguntables que aparezcan como preguntas? ya cubierto
-    return encadenar_adelante(base, hechos, estrategia)
+    """Caso de prueba hacia delante (lo no indicado es «no»)."""
+    respuestas = {h: a_booleano(v) for h, v in (caso.get("respuestas") or {}).items()}
+    return encadenar_adelante(base, respuestas, estrategia)
+
+
+def ejecutar_caso_atras(base: BaseConocimiento, caso: dict[str, Any], estrategia: str = "prioridad") -> Resultado:
+    """Mismo caso, pero hacia atrás: las preguntas se contestan con ``respuestas``."""
+    respuestas = {h: a_booleano(v) for h, v in (caso.get("respuestas") or {}).items()}
+    consulta = Consulta(base, lambda hecho, _c: respuestas.get(hecho, False), estrategia)
+    return consulta.diagnosticar()

@@ -1,214 +1,120 @@
 """Validador de la base de conocimiento.
 
-Comprueba premisas huérfanas, ciclos, reglas potencialmente no disparables
-e incoherencias en incompatibles. Trabaja solo con la estructura del YAML.
+Detecta: ids duplicados, premisas sin origen, ciclos, hechos incompatibles
+mal definidos y reglas muertas (que no se pueden disparar nunca).
+Solo mira la estructura del YAML, no el tema.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from asistente.motor import BaseConocimiento, _contradice_incompatible, cargar_base
+from asistente.motor import BaseConocimiento, cargar_base
 
 
 @dataclass
 class Hallazgo:
-    tipo: str  # "error" | "aviso"
+    tipo: str      # "error" | "aviso"
     mensaje: str
 
 
-def _grafo_dependencias(base: BaseConocimiento) -> dict[str, set[str]]:
-    grafo: dict[str, set[str]] = {}
-    for regla in base.reglas:
-        for premisa in regla.si:
-            grafo.setdefault(premisa, set()).add(regla.entonces)
-            grafo.setdefault(regla.entonces, set())
-    return grafo
+def _choca(base: BaseConocimiento, hechos: list[str]) -> bool:
+    """¿Hay dos hechos de la lista que sean incompatibles entre sí?"""
+    return any(a in hechos and b in hechos for a, b in base.incompatibles)
 
 
 def detectar_ciclos(base: BaseConocimiento) -> list[list[str]]:
-    grafo = _grafo_dependencias(base)
-    color: dict[str, int] = {n: 0 for n in grafo}
-    pila: list[str] = []
+    """Ciclos en el grafo premisa -> conclusión (búsqueda en profundidad)."""
+    grafo: dict[str, set[str]] = {}
+    for r in base.reglas:
+        for p in r.si:
+            grafo.setdefault(p, set()).add(r.entonces)
     ciclos: list[list[str]] = []
 
-    def dfs(nodo: str) -> None:
-        color[nodo] = 1
-        pila.append(nodo)
-        for vec in grafo.get(nodo, set()):
-            if vec not in color:
-                color[vec] = 0
-            if color[vec] == 0:
-                dfs(vec)
-            elif color[vec] == 1:
-                if vec in pila:
-                    idx = pila.index(vec)
-                    ciclos.append(pila[idx:] + [vec])
-        pila.pop()
-        color[nodo] = 2
+    def visitar(nodo: str, camino: list[str]) -> None:
+        if nodo in camino:
+            ciclos.append(camino[camino.index(nodo):] + [nodo])
+            return
+        for vecino in grafo.get(nodo, ()):
+            visitar(vecino, camino + [nodo])
 
-    for nodo in list(grafo.keys()):
-        if color.get(nodo, 0) == 0:
-            dfs(nodo)
-    # deduplicar ciclos por conjunto ordenado
-    vistos = set()
-    unicos = []
-    for c in ciclos:
-        clave = tuple(c)
-        if clave not in vistos:
-            vistos.add(clave)
-            unicos.append(c)
-    return unicos
+    for nodo in list(grafo):
+        visitar(nodo, [])
+    unicos = {tuple(sorted(set(c))): c for c in ciclos}   # un ciclo por cada conjunto de nodos
+    return list(unicos.values())
 
 
-def premisas_huerfanas(base: BaseConocimiento) -> list[tuple[str, str]]:
-    concluidos = {r.entonces for r in base.reglas}
-    preguntables = set(base.preguntas.keys())
-    huerfanas = []
-    for regla in base.reglas:
-        for premisa in regla.si:
-            if premisa not in preguntables and premisa not in concluidos:
-                huerfanas.append((regla.id, premisa))
-    return huerfanas
+def reglas_muertas(base: BaseConocimiento) -> list[str]:
+    """Reglas que nunca se disparan.
 
-
-def acciones_sin_descripcion(base: BaseConocimiento) -> list[str]:
-    faltan = []
-    for regla in base.reglas:
-        c = regla.entonces
-        if c.startswith("accion_") and c not in base.acciones:
-            faltan.append(c)
-    return sorted(set(faltan))
-
-
-def conclusiones_huerfanas_en_acciones(base: BaseConocimiento) -> list[str]:
-    # acciones declaradas que ninguna regla produce
-    concluidas = {r.entonces for r in base.reglas}
-    return sorted([a for a in base.acciones if a not in concluidas])
-
-
-def incompatibles_invalidos(base: BaseConocimiento) -> list[str]:
-    problemas = []
-    hechos_conocidos = set(base.preguntas.keys()) | {r.entonces for r in base.reglas}
-    vistos = set()
-    for par in base.incompatibles:
-        if not isinstance(par, list) or len(par) != 2:
-            problemas.append(f"Entrada incompatible mal formada: {par!r}")
-            continue
-        a, b = par[0], par[1]
-        clave = tuple(sorted((str(a), str(b))))
-        if clave in vistos:
-            problemas.append(f"Par incompatible duplicado: {a} / {b}")
-        vistos.add(clave)
-        if a == b:
-            problemas.append(f"Hecho incompatible consigo mismo: {a}")
-        for h in (a, b):
-            if h not in hechos_conocidos:
-                problemas.append(f"Hecho incompatible desconocido en la base: {h}")
-    return problemas
-
-
-def reglas_con_conclusion_incompatible(base: BaseConocimiento) -> list[str]:
-    """Reglas cuya conclusión choca con una premisa propia vía incompatibles."""
-    problemas = []
-    for regla in base.reglas:
-        for premisa in regla.si:
-            conflicto = _contradice_incompatible(base, {p: True for p in regla.si}, regla.entonces, True)
-            # revisar directamente
-        for par in base.incompatibles:
-            if regla.entonces in par:
-                otro = par[1] if par[0] == regla.entonces else par[0]
-                if otro in regla.si:
-                    problemas.append(
-                        f"Regla {regla.id}: la conclusión '{regla.entonces}' es incompatible con la premisa '{otro}'"
-                    )
-    return problemas
-
-
-def reglas_imposibles_por_incompatibles(base: BaseConocimiento) -> list[str]:
-    problemas = []
-    for regla in base.reglas:
-        premisas = regla.si
-        for i, a in enumerate(premisas):
-            for b in premisas[i + 1:]:
-                for par in base.incompatibles:
-                    if (a in par and b in par and a != b):
-                        problemas.append(
-                            f"Regla {regla.id}: premisas incompatibles entre sí: '{a}' y '{b}'"
-                        )
-    return problemas
-
-
-def reglas_no_disparables(base: BaseConocimiento) -> list[str]:
-    """Detecta reglas cuya conclusión nunca puede obtenerse por premisas imposibles."""
-    # Heurística conservadora: solo marca casos evidentes (premisas incompatibles
-    # o premisas huérfanas). No prueba satisfacibilidad completa.
-    problemas = []
-    huerfanas = {(rid, p) for rid, p in premisas_huerfanas(base)}
-    imposibles = {p.split(":")[0].replace("Regla ", "").strip() for p in reglas_imposibles_por_incompatibles(base)}
-    for regla in base.reglas:
-        malas = [p for p in regla.si if (regla.id, p) in huerfanas]
-        if malas:
-            problemas.append(f"Regla {regla.id}: premisa(s) sin origen ni pregunta: {', '.join(malas)}")
-        if regla.id in imposibles:
-            problemas.append(f"Regla {regla.id}: contiene premisas mutuamente incompatibles")
-    # regla cuya conclusión es preguntable sin sentido? no aplica aquí
-    return problemas
-
-
-def hechos_preguntables_sin_uso(base: BaseConocimiento) -> list[str]:
-    usados = set()
-    for r in base.reglas:
-        usados.update(r.si)
-    return sorted([p for p in base.preguntas if p not in usados])
+    Se calcula qué hechos pueden llegar a ser ciertos: las preguntas, más la
+    conclusión de toda regla cuyas premisas ya sean alcanzables y no choquen.
+    Lo que no entra en ese cálculo es una regla muerta.
+    """
+    alcanzables = set(base.preguntas)
+    disparables: set[str] = set()
+    cambio = True
+    while cambio:
+        cambio = False
+        for r in base.reglas:
+            if r.id not in disparables and all(p in alcanzables for p in r.si) and not _choca(base, r.si):
+                disparables.add(r.id)
+                alcanzables.add(r.entonces)
+                cambio = True
+    return [r.id for r in base.reglas if r.id not in disparables]
 
 
 def validar_base(base: BaseConocimiento | None = None) -> list[Hallazgo]:
-    if base is None:
-        base = cargar_base()
-    hallazgos: list[Hallazgo] = []
+    base = base or cargar_base()
+    h: list[Hallazgo] = []
+    error = lambda m: h.append(Hallazgo("error", m))
+    aviso = lambda m: h.append(Hallazgo("aviso", m))
 
-    for rid, premisa in premisas_huerfanas(base):
-        hallazgos.append(Hallazgo("error", f"Premisa huérfana en {rid}: '{premisa}' no tiene pregunta ni regla que la concluya"))
+    ids = [r.id for r in base.reglas]
+    for i in sorted({i for i in ids if ids.count(i) > 1}):
+        error(f"Id de regla duplicado: {i}")
+
+    concluidos = {r.entonces for r in base.reglas}
+    usados = {p for r in base.reglas for p in r.si}
+
+    for r in base.reglas:
+        for p in r.si:
+            if p not in base.preguntas and p not in concluidos:
+                error(f"Premisa huérfana en {r.id}: '{p}' no tiene pregunta ni regla que la concluya")
 
     for ciclo in detectar_ciclos(base):
-        hallazgos.append(Hallazgo("error", f"Ciclo detectado: {' -> '.join(ciclo)}"))
+        error("Ciclo: " + " -> ".join(ciclo))
 
-    for a in acciones_sin_descripcion(base):
-        hallazgos.append(Hallazgo("error", f"Conclusión de acción sin descripción en 'acciones': {a}"))
+    for par in base.incompatibles:
+        if len(par) != 2 or par[0] == par[1]:
+            error(f"Par incompatible mal formado: {par}")
+            continue
+        for hecho in par:
+            if hecho not in base.preguntas and hecho not in concluidos:
+                error(f"Incompatible desconocido en la base: '{hecho}'")
 
-    for problema in incompatibles_invalidos(base):
-        hallazgos.append(Hallazgo("error", f"Incompatible inválido: {problema}"))
+    for r in base.reglas:
+        if _choca(base, r.si):
+            error(f"Regla {r.id}: sus premisas son incompatibles entre sí")
+        if any(r.entonces in par and otro in r.si for par in base.incompatibles for otro in par if otro != r.entonces):
+            error(f"Regla {r.id}: la conclusión es incompatible con una de sus premisas")
 
-    for problema in reglas_con_conclusion_incompatible(base):
-        hallazgos.append(Hallazgo("error", problema))
+    for rid in reglas_muertas(base):
+        error(f"Regla muerta (nunca se dispara): {rid}")
 
-    for problema in reglas_imposibles_por_incompatibles(base):
-        hallazgos.append(Hallazgo("error", problema))
-
-    for accion in conclusiones_huerfanas_en_acciones(base):
-        hallazgos.append(Hallazgo("aviso", f"Acción declarada pero ninguna regla la produce: {accion}"))
-
-    for hecho in hechos_preguntables_sin_uso(base):
-        hallazgos.append(Hallazgo("aviso", f"Pregunta declarada pero no usada en ninguna regla: {hecho}"))
-
-    # detectar ids de regla duplicados
-    vistos: set[str] = set()
-    for regla in base.reglas:
-        if regla.id in vistos:
-            hallazgos.append(Hallazgo("error", f"ID de regla duplicado: {regla.id}"))
-        vistos.add(regla.id)
-
-    return hallazgos
+    for c in sorted(concluidos - usados - set(base.acciones)):
+        aviso(f"'{c}' es una conclusión final sin texto en 'acciones'")
+    for a in sorted(set(base.acciones) - concluidos):
+        aviso(f"Acción declarada que ninguna regla concluye: {a}")
+    for p in sorted(set(base.preguntas) - usados):
+        aviso(f"Pregunta que ninguna regla usa: {p}")
+    return h
 
 
 def formatear_hallazgos(hallazgos: list[Hallazgo]) -> str:
     if not hallazgos:
         return "Base de conocimiento válida: no se encontraron problemas."
-    errores = [h for h in hallazgos if h.tipo == "error"]
-    avisos = [h for h in hallazgos if h.tipo == "aviso"]
-    lineas = [f"Hallazgos: {len(errores)} error(es), {len(avisos)} aviso(s)"]
-    for h in hallazgos:
-        prefijo = "ERROR" if h.tipo == "error" else "AVISO"
-        lineas.append(f"- [{prefijo}] {h.mensaje}")
+    errores = sum(1 for x in hallazgos if x.tipo == "error")
+    lineas = [f"Hallazgos: {errores} error(es), {len(hallazgos) - errores} aviso(s)"]
+    lineas += [f"- [{x.tipo.upper()}] {x.mensaje}" for x in hallazgos]
     return "\n".join(lineas)

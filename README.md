@@ -80,6 +80,11 @@ La estrategia se elige al ejecutar con `--estrategia prioridad` o
 - **Prioridad:** atiende primero las reglas con mayor `prioridad`.
 - **Especificidad:** atiende primero las reglas con más premisas.
 
+Las dos estrategias llegan a las mismas conclusiones: lo que cambia es el
+**orden**. Hacia delante cambia qué regla se dispara primero (y el orden de la
+traza); hacia atrás cambia qué meta se intenta demostrar antes y, por tanto, en
+qué orden se hacen las preguntas.
+
 El diagnóstico muestra todas las plagas y acciones aplicables, no solo la
 primera. Esto es importante porque una planta puede tener trips y mildiu a la
 vez.
@@ -94,7 +99,7 @@ Comprueba:
 
 - premisas huérfanas (sin pregunta ni regla que las concluya);
 - ciclos entre hechos;
-- reglas imposibles por premisas incompatibles o conclusiones incompatibles;
+- reglas muertas (que no se pueden disparar nunca) y reglas con premisas o conclusión incompatibles;
 - acciones declaradas sin regla o conclusiones de acción sin descripción;
 - pares de hechos incompatibles mal formados, duplicados o desconocidos.
 
@@ -110,6 +115,11 @@ python3 cli.py probar
 Ejecuta todos los casos de `conocimiento/casos.yaml` usando sus respuestas en
 lugar de preguntar. Para cada caso comprueba:
 
+Cada caso se pasa **dos veces**, hacia delante y hacia atrás, y las dos deben
+cumplirlo. Hacia atrás solo se exige que salgan las *acciones* de `espera`,
+porque ese encadenamiento solo demuestra lo que necesita para llegar a una
+acción (no calcula hechos intermedios que no hacen falta). Se comprueba:
+
 - que aparecen todas las conclusiones de `espera`;
 - que no aparece ninguna de `no_espera`.
 
@@ -123,8 +133,9 @@ fallos.
 python3 cli.py simular
 ```
 
-Ejecuta la simulación del riego con el controlador difuso y con un controlador
-de referencia on-off, los compara y guarda gráficas y métricas en `resultados/`.
+Ejecuta la simulación del riego (14 días por defecto) con el controlador difuso y
+con dos de referencia (on-off por umbrales y temporizador fijo), los compara y
+guarda gráficas y métricas en `resultados/`.
 Entre las métricas está el número de horas con el suelo encharcado y
 temperaturas entre 10 y 17 °C, las condiciones que el dosier relaciona con el
 mildiu (fila E9).
@@ -196,9 +207,9 @@ motivo:
 | Usar tres niveles de prioridad: 10 para diagnósticos e intervenciones, 5 para medidas preventivas y hechos intermedios de grupo (D2-D3) y 1 para el hecho intermedio de umbral (D1). | — | Simplifica el orden de la estrategia de prioridad y deja la estrategia de especificidad como alternativa. |
 | Definir funciones difusas y reglas de riego concretas. | — | El dosier solo propone variables/etiquetas/rangos. Se usan trapezoidales/triangulares y reglas Mamdani conservadoras (no regar con suelo húmedo/encharcado; con suelo seco aumentar riego según temperatura). |
 | Hacer que la salida difusa `nada` sea un singleton en 0 min. | — | Con un trapecio con soporte a la derecha, el centroide de "nada" quedaba en ~1 min aun con activación plena, por lo que el controlador regaba algo incluso con suelo húmedo/encharcado (contradiciendo las reglas). Al definir `nada` como 0 exacto, la desborrosificación respeta la decisión de no regar y la comparación con el on-off queda defendible. |
-| Usar un controlador on-off como referencia. | — | Permite comparar el difuso con una estrategia simple (20 min si <35%, 8 min si <55%, 0 en otro caso) bajo el mismo escenario. |
+| Usar dos controladores de referencia: on-off y temporizador fijo. | — | El on-off reacciona a la humedad (20 min si <35 %, 8 min si <55 %, 0 si no); el temporizador es lo que haría un jardín real (10 min cada día). Así se ve qué aporta el difuso frente a uno simple y frente a no reaccionar a la lluvia. |
 | Definir "encharcado" como humedad >= 80% en la simulación. | — | Hace operativa la métrica pedida (horas encharcado con 10–17 °C) y coincide con el inicio del conjunto difuso `encharcado`. |
-| Modelar la humedad con dinámica discreta horaria simple. | — | No hay modelo físico en el dosier; se usa un balance didáctico (riego/lluvia + evapotranspiración por temperatura + drenaje) con semilla fija para reproducibilidad. Se simula por horas (7 días) como adaptación del bucle minuto a minuto de la sesión 4, adecuada a la unidad "minutos de riego al día". |
+| Modelar la humedad con dinámica horaria simple y decisión diaria. | — | No hay modelo físico en el dosier; se usa un balance didáctico (riego + lluvia − evapotranspiración por temperatura − consumo de las plantas − drenaje sobre el 80 %). El riego se decide una vez al día a las 7:00 porque el enunciado habla de «minutos de riego al día». Clima fresco con lluvia ocasional para que la franja 10-17 °C del mildiu aparezca. Semilla fija para reproducir resultados. |
 
 ### Cómo se leen los casos
 
@@ -216,28 +227,32 @@ recomiendan trampas azules fuera del invernadero (C24).
 
 ## Detalles de implementación
 
-- **Motor (`asistente/motor.py`):** encadenamiento hacia delante por saturación
-  (punto fijo) con traza de reglas disparadas; selección de pregunta relevante
-  por estrategia (`prioridad` o `especificidad`); encadenamiento hacia atrás
-  para justificar premisas en `porque`. Los hechos no respondidos en modo
-  interactivo se tratan como desconocidos; en `probar`, los preguntables no
-  indicados se consideran `no`.
+- **Motor (`asistente/motor.py`):** dos encadenamientos sobre las mismas reglas.
+  *Hacia delante* (`encadenar_adelante`, lo usa `probar`): dispara reglas hasta
+  que no queda ninguna aplicable; si hay varias a la vez, la estrategia elige.
+  *Hacia atrás* (`Consulta`, lo usa `diagnosticar`): intenta demostrar cada
+  acción; baja a sus premisas y solo pregunta al usuario por los hechos que le
+  faltan, parando en cuanto una premisa falla. Un hecho ya sabido no se vuelve
+  a preguntar y, si un hecho es cierto, sus incompatibles pasan a falsos sin
+  preguntar. Con una lechuga sana hace 11 preguntas de 30.
 - **Explicación (`asistente/explicacion.py`):** `porque` muestra las reglas que
-  necesitan el hecho y su objetivo; `como` reconstruye la cadena de reglas y
-  premisas hasta las respuestas del usuario.
-- **Validador (`asistente/validador.py`):** revisa premisas huérfanas, ciclos,
-  incompatibles inválidos, reglas con premisas incompatibles y acciones sin
-  cobertura/descripción. Devuelve código != 0 si hay errores.
+  necesitan el hecho y su objetivo; `como` reconstruye el árbol de reglas hasta las respuestas del usuario.
+- **Validador (`asistente/validador.py`):** revisa ids duplicados, premisas
+  huérfanas, ciclos, incompatibles mal definidos y reglas muertas (calcula qué
+  hechos pueden llegar a ser ciertos y marca las reglas que no entran). Devuelve
+  código != 0 si hay errores.
 - **Control difuso (`asistente/difuso.py`):** Mamdani con fuzzificación por
   funciones trapezoidales/triangulares y desfuzzificación por centroide
   discreto (paso 0.1 min). Reglas (humedad x temperatura -> riego): seca/fría
   -> poco; seca/templada -> medio; seca/calurosa -> mucho; húmeda/fría -> nada;
   húmeda/templada -> nada; húmeda/calurosa -> poco; encharcada/* -> nada.
-- **Simulación (`asistente/simulacion.py`):** modelo horario de humedad con
-  aporte por riego/lluvia y pérdidas por evapotranspiración (dependiente de
-  temperatura), absorción base y drenaje sobre el umbral de encharcamiento.
-  Compara el controlador difuso con un on-off de referencia (20 min si <35%,
-  8 min si <55%, 0 min en otro caso). Semilla fija para reproducibilidad.
+- **Simulación (`asistente/simulacion.py`):** modelo de la humedad del suelo con
+  paso de una hora. El controlador decide **una vez al día** (a las 7:00) los
+  minutos de riego, a partir de la humedad en ese momento y la temperatura media
+  del día. El clima (temperatura y lluvia) se genera una vez con semilla fija y
+  es el mismo para todos los controladores. Se compara el difuso con un on-off
+  por umbrales (20 min si <35 %, 8 min si <55 %) y con un temporizador fijo
+  (10 min diarios, llueva o no).
 - **Métrica de mildiu:** se reportan horas con suelo encharcado (`humedad >= 80%`)
   y temperatura entre 10 y 17 °C, condición de riesgo asociada a E9 en el dosier.
 
@@ -266,8 +281,8 @@ La parte de control decide los **minutos de riego al día**:
 | Tiempo de riego | Salida | 0-30 min | nada, poco, medio, mucho |
 
 Los rangos son una propuesta del dosier para empezar, no valores de la guía.
-La simulación comparará el controlador difuso con al menos otro controlador y
-medirá, entre otras cosas, las horas de encharcamiento con 10-17 °C.
+La simulación compara el controlador difuso con otros dos y mide, entre otras
+cosas, las horas de encharcamiento con 10-17 °C (`python3 cli.py simular`).
 
 ## Limitaciones actuales
 
@@ -275,6 +290,8 @@ medirá, entre otras cosas, las horas de encharcamiento con 10-17 °C.
   valores calibrados de campo.
 - El modelo de suelo es simplificado (no considera tipo de suelo, drenaje real,
   radiación, viento ni estado fenológico).
+- La etiqueta de salida `nada` es un singleton en 0 min: solo domina la salida cuando
+  es la única regla activa; si se mezcla con otras, pesa poco en el centroide.
 - El sistema no sustituye a un técnico ni elige productos fitosanitarios.
 
 ## Referencias
